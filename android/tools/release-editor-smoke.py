@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Black-box tests use accessibility, physical keys and the system picker in the signed APK."""
 from native_ui import *
-def tool(label):
+def toolbar_action(label):
     for _ in range(10):
         for n in hierarchy().iter('node'):
             if n.get('content-desc')==label or n.get('text')==label:tap(n);return
@@ -48,7 +48,7 @@ try:
     adb('shell','wm','size','1920x1200');adb('shell','wm','density','160');adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
     adb('install','-r',str(APK));adb('shell','pm','clear',PACKAGE);launch();wait_node(resource='home-title')
     tap(wait_node(resource='add-notebook-card'));enter('notebook-name','EditorTest');tap(wait_node(text='提示词'));tap(wait_node(text='创建记事本'))
-    tap(wait_node(description='新建记录'));tap(wait_editor());tool('引用');type_editor_text('Quote');adb('shell','input','keyevent','KEYCODE_ENTER','KEYCODE_ENTER');type_editor_text('Normal')
+    tap(wait_node(description='新建记录'));tap(wait_editor());toolbar_action('引用');type_editor_text('Quote');adb('shell','input','keyevent','KEYCODE_ENTER','KEYCODE_ENTER');type_editor_text('Normal')
     wait_editor(contains='Normal');checks.append('signed shared editor quote inserts, exits with Enter and accepts normal text');capture('01-quote')
     type_editor_text(' Audience');wait_editor(contains='Audience')
     for _ in range(8):adb('shell','input','keycombination','59','21')
@@ -57,7 +57,7 @@ try:
     wait_saved_document(lambda n:'data-moji-field' in n.get('content','') and 'FilledAudience' in n.get('content',''))
     adb('shell','input','keyevent','KEYCODE_TAB')
     checks.append('real keyboard selection converts into a directly editable named field and persists its entered value');capture('02-variable')
-    tool('插入图片');adb('shell','input','keyevent','KEYCODE_BACK');wait_editor(contains='Normal');wait_saved_variable('Audience');checks.append('canceling system image selection preserves the document')
+    toolbar_action('插入图片');adb('shell','input','keyevent','KEYCODE_BACK');wait_editor(contains='Normal');wait_saved_variable('Audience');checks.append('canceling system image selection preserves the document')
     import struct,zlib,random
     def chunk(kind,data):return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
     raw=b''.join(b'\x00'+random.Random(row).randbytes(2000*3) for row in range(1200))
@@ -76,7 +76,7 @@ try:
     stored=subprocess.run(['adb','shell','-T','su','2000','content','read','--uri',uri],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=70).stdout
     if stored!=picture.read_bytes():raise RuntimeError('MediaStore fixture bytes do not match the PNG')
     adb('shell','su','2000','content','update','--uri',uri,'--bind','is_pending:i:0')
-    tool('插入图片');select_picker_file('Moji-Editor-Test.png');wait_saved_image('Moji-Editor-Test.png');checks.append('real system image picker embeds a large image offline; screenshot captures its rendering');capture('03-image')
+    toolbar_action('插入图片');select_picker_file('Moji-Editor-Test.png');wait_saved_image('Moji-Editor-Test.png');checks.append('real system image picker embeds a large image offline; screenshot captures its rendering');capture('03-image')
     adb('shell','am','force-stop',PACKAGE);launch();wait_node(resource='home-title');tap(wait_node(resource='book-Prompt'));tap(wait_node(contains='新提示词'));wait_editor(contains='Normal');wait_saved_variable('Audience');wait_saved_image('Moji-Editor-Test.png');checks.append('text, variable and image reopen after a complete process restart');capture('04-reopened')
     # UIAutomator dumps can outlast an ordinary four-second Snackbar. Extend
     # the emulator's accessibility timeout, without changing the shipped APK.
@@ -101,14 +101,20 @@ try:
     # Use a separate text-only fixture so an image cannot obscure the version menu.
     tap(wait_node(description='新建记录'));tap(wait_editor())
     type_editor_text('PromptClip');wait_editor(contains='PromptClip')
-    tool('复制版本：版本 1')
-    tool('更多操作：版本 1');tool('创建副本')
+    # Version controls live in the sheet, outside the scrolling toolbar. A
+    # toolbar swipe while waiting for the accessibility tree dismisses a popup.
+    tap(wait_node(text='更多操作：版本 1'))
+    capture('06-prompt-menu')
+    tap(wait_node(contains='创建副本'))
     wait_saved_document(lambda n: '副本' in n.get('content','') and n['content'].count('PromptClip') == 2)
     capture('06-prompt-duplicate')
-    tool('添加版本')
+    tap(wait_node(text='复制版本：版本 1'))
+    capture('07-prompt-copy')
+    tap(wait_node(text='添加版本'))
+    wait_node(text='更多操作：版本 3')
     adb('shell','input','keycombination','113','50')
     wait_saved_document(lambda n: n.get('content','').count('PromptClip') == 3)
-    checks.append('signed Android WebView copies one prompt, duplicates it and pastes the original clipboard text into another version')
+    checks.append('signed Android WebView duplicates a prompt and pastes the copied original into a separate blank version')
     REPORT.write_text(json.dumps({'success':True,'framework':'Compose / Android WebView / Tiptap 3.34.0','checks':checks},indent=2))
 except Exception as error:
     REPORT.parent.mkdir(parents=True,exist_ok=True);REPORT.write_text(json.dumps({'success':False,'error':str(error),'checks':checks},indent=2));capture('failure-screen')
