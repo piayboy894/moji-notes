@@ -98,6 +98,17 @@ try:
     (REPORT.parent/'update-feedback.json').write_text(json.dumps({'text':feedback,'githubReached':bool(valid.fullmatch(feedback))},ensure_ascii=False,indent=2))
     checks.append('signed APK check-update feedback is visible inside the foreground settings window: '+feedback)
     tap(wait_node(description='关闭'));wait_editor(contains='Normal');wait_saved_variable('Audience');wait_saved_image('Moji-Editor-Test.png')
+    # Use a separate text-only fixture so an image cannot obscure the version menu.
+    tap(wait_node(description='新建记录'));tap(wait_editor())
+    type_editor_text('PromptClip');wait_editor(contains='PromptClip')
+    tool('复制版本：版本 1')
+    tool('更多操作：版本 1');tool('创建副本')
+    wait_saved_document(lambda n: '副本' in n.get('content','') and n['content'].count('PromptClip') == 2)
+    capture('06-prompt-duplicate')
+    tool('添加版本')
+    adb('shell','input','keycombination','113','50')
+    wait_saved_document(lambda n: n.get('content','').count('PromptClip') == 3)
+    checks.append('signed Android WebView copies one prompt, duplicates it and pastes the original clipboard text into another version')
     REPORT.write_text(json.dumps({'success':True,'framework':'Compose / Android WebView / Tiptap 3.34.0','checks':checks},indent=2))
 except Exception as error:
     REPORT.parent.mkdir(parents=True,exist_ok=True);REPORT.write_text(json.dumps({'success':False,'error':str(error),'checks':checks},indent=2));capture('failure-screen')

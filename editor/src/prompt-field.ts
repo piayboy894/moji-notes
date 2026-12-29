@@ -14,12 +14,13 @@ export function selectedVariableName(editor:Editor):string|null {
  const name=doc.textBetween(from,to,'').trim()
  return plain&&name.length>0&&name.length<=2000&&!/[\u0000-\u001f\u007f]/.test(name)?name:null
 }
+export const newVariableId = () => crypto.randomUUID().replaceAll('-', '')
 export function convertVariable(editor:Editor,expected?:{from:number,to:number,name:string}):boolean {
  if(expected){if(!Number.isInteger(expected.from)||!Number.isInteger(expected.to)||expected.from<0||expected.to>editor.state.doc.content.size||expected.from>=expected.to)return false;editor.commands.setTextSelection({from:expected.from,to:expected.to});if(selectedVariableName(editor)!==expected.name)return false}
  const name=selectedVariableName(editor);if(!name)return false
  const {from,to}=selectedRange(editor)
  editor.view.dispatch(closeHistory(editor.state.tr))
- const result=editor.chain().insertContentAt({from,to},{type:'mojiVariable',attrs:{id:crypto.randomUUID().replaceAll('-',''),name,value:''}}).run()
+ const result=editor.chain().insertContentAt({from,to},{type:'mojiVariable',attrs:{id:newVariableId(),name,value:''}}).run()
  editor.view.dispatch(closeHistory(editor.state.tr))
  // ProseMirror updates NodeViews synchronously. Focus the field before returning,
  // so a first keystroke cannot reach the surrounding paragraph or a delayed focus.

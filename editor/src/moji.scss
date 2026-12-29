@@ -83,16 +83,53 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
     padding: 10px var(--sheet-inset) 16px;
   }
 }
-.moji-delete-version {
+.moji-version-actions {
+  display: flex;
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+  align-items: center;
+  gap: 2px;
   color: var(--moji-sub);
+  font-size: .8125rem;
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 36px;
+    min-width: 36px;
+    padding: 0 7px;
+    border-radius: 8px;
+    touch-action: manipulation;
+    &:hover, &:focus-visible, &[data-state="open"] { background: var(--moji-hover); color: var(--moji-ink); }
+    &:focus-visible { outline: 2px solid var(--moji-accent); outline-offset: 1px; }
+    &[data-copied="true"] { color: var(--moji-success); }
+    @media (pointer: coarse) { height: 44px; min-width: 44px; }
+  }
+  .moji-copy-version { min-width: 88px; }
+  svg { width: 17px; height: 17px; }
+  .moji-version-more svg { width: 20px; height: 20px; }
+}
+.moji-version-menu {
+  min-width: 144px;
+  padding: 5px;
+  border: 1px solid var(--moji-line);
+  color: var(--moji-ink);
+  font-size: .875rem;
+  overflow-y: auto;
+  [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    outline: none;
+    &[data-highlighted] { background: var(--moji-hover); }
+    @media (pointer: coarse) { min-height: 44px; }
+  }
+  .moji-delete-version { color: var(--moji-danger); margin-top: 5px; }
   svg { width: 16px; height: 16px; }
-  &:hover, &:focus-visible { background: var(--moji-hover); color: var(--moji-danger); }
 }
 .moji-delete-dialog {
   margin: auto;
@@ -142,7 +179,7 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
   button:hover { background: var(--moji-hover); }
 }
 @media print {
-  .moji-version-nav, .moji-add-version, .moji-delete-version, .moji-delete-dialog { display: none; }
+  .moji-version-nav, .moji-add-version, .moji-version-actions, .moji-version-menu, .moji-delete-dialog { display: none; }
   .moji-version-stack { display: block; padding: 0; }
   .moji-version-sheet { border: 0; }
   .moji-version-sheet + .moji-version-sheet { break-before: page; }
@@ -199,7 +236,7 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
 .moji-levels .tiptap-button-group { gap: 2px; }
 @media screen {
   .moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card,
-  .moji-more-formats, .moji-version-nav, .moji-image-backgrounds {
+  .moji-more-formats, .moji-version-nav, .moji-version-menu, .moji-image-backgrounds {
     border-radius: 16px;
     box-shadow: 0 8px 24px -6px #18202824, 0 2px 4px #1820280a;
     background-color: var(--moji-raised);
@@ -210,13 +247,13 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
       box-shadow: inset 0 1px 0 #ffffff30, 0 8px 24px -6px #18202824, 0 1px 4px #1820280a;
     }
   }
-  .dark :is(.moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card, .moji-more-formats, .moji-version-nav, .moji-image-backgrounds) {
+  .dark :is(.moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card, .moji-more-formats, .moji-version-nav, .moji-version-menu, .moji-image-backgrounds) {
     box-shadow: inset 0 1px 0 #ffffff0a, 0 12px 32px #0004;
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card,
-  .moji-more-formats, .moji-version-nav, .moji-image-backgrounds {
+  .moji-more-formats, .moji-version-nav, .moji-version-menu, .moji-image-backgrounds {
     background-color: var(--moji-raised);
     backdrop-filter: none;
     border-color: var(--moji-outline);

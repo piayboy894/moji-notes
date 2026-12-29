@@ -188,6 +188,40 @@ test('narrow toolbars keep navigation in view and move less frequent tools into 
   await expect(button('版本导航')).toBeInViewport({ ratio: 1 })
 })
 
+test('copy one prompt version including filled fields and lists, without changing the active page', async ({ page, context, isMobile }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const field = (id: string, text: string) => '<span data-moji-variable="' + id.repeat(32) + '" data-name="客户" data-moji-field="true">' + text + '</span>'
+  await load(page, prefix + '<section data-moji-version="true"><p>保留选区</p></section>' +
+    '<section data-moji-version="true" data-moji-title="方案 B"><p>致' + field('a', '新用户') + '：</p>' +
+    '<ol start="3"><li><p>简短介绍</p></li><li><p>查看详情</p></li></ol><p>下次见<br>团队' + field('b', '') + '</p></section>', true)
+  const sheets = page.locator('.moji-version-sheet')
+  const first = sheets.first().getByRole('textbox')
+  await first.press('Control+a')
+  const state = () => page.evaluate(() => {
+    const api = (window as any).MojiEditor
+    return [api.snapshot().content, api.editor.state.selection.toJSON(), api.editor.getText()]
+  })
+  const before = await state()
+  const copy = sheets.last().getByRole('button', { name: '复制版本：方案 B' })
+  if (isMobile) await copy.tap()
+  else await copy.click()
+  await expect(copy).toHaveText('已复制')
+  const expected = '致新用户：\n3. 简短介绍\n4. 查看详情\n下次见\n团队'
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected)
+  expect(await state()).toEqual(before)
+  await load(page, '', true)
+  const empty = sheets.first().getByRole('button', { name: '复制版本：版本 1' })
+  await empty.click()
+  await expect(empty).toHaveText('暂无内容')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected)
+  await sheets.first().getByRole('button', { name: '更多操作：版本 1' }).click()
+  await expect(page.getByRole('menuitem', { name: '删除版本' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: '重命名' }).click()
+  await expect(page.getByRole('textbox', { name: '版本名称' })).toBeFocused()
+  await load(page, '普通笔记')
+  await expect(page.locator('.moji-version-actions')).toHaveCount(0)
+})
+
 test('delete named and unnamed versions, including the first page, and reopen only the surviving pages', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -198,19 +232,32 @@ test('delete named and unnamed versions, including the first page, and reopen on
   await load(page, original, true)
   const sheets = page.locator('.moji-version-sheet')
   const dialog = page.getByRole('dialog')
-  await sheets.nth(1).getByRole('button', { name: '删除版本：版本 2' }).click()
+  const deleteItem = page.getByRole('menuitem', { name: '删除版本' })
+  const more = (label: string) => page.getByRole('button', { name: '更多操作：' + label })
+  async function remove(label: string) {
+    await expect(deleteItem).toHaveCount(0)
+    await more(label).click()
+    await deleteItem.click()
+    await expect(dialog).toBeVisible()
+  }
+  await expect(sheets.getByRole('button', { name: /删除/ })).toHaveCount(0)
+  await more('版本 2').press('Enter')
+  await expect(deleteItem).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(more('版本 2')).toBeFocused()
+  await remove('版本 2')
   await expect(dialog).toHaveAccessibleName('删除“版本 2”？')
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(sheets).toHaveCount(4)
-  await sheets.nth(1).getByRole('button', { name: '删除版本：版本 2' }).click()
+  await remove('版本 2')
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(sheets).toHaveCount(3)
   expect(await page.evaluate(() => (window as any).MojiEditor.snapshot().variables)).toEqual([])
-  await sheets.first().getByRole('button', { name: '删除版本：版本 1' }).click()
+  await remove('版本 1')
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(sheets).toHaveCount(2)
   await expect(sheets.first().getByRole('heading')).toHaveText('精简稿')
-  await sheets.last().getByRole('button', { name: '删除版本：版本 2' }).click()
+  await remove('版本 2')
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(sheets).toHaveCount(1)
   await expect(page.getByRole('button', { name: /删除版本/ })).toHaveCount(0)
@@ -232,4 +279,48 @@ test('delete named and unnamed versions, including the first page, and reopen on
   await menu.getByRole('button', { name: '精简稿' }).click()
   await expect(sheets.first().getByRole('textbox')).toBeFocused()
   expect(errors).toEqual([])
+})
+
+test('duplicate the chosen prompt after its source with independent fields and formatting', async ({ page, isMobile }) => {
+  const variableId = 'f'.repeat(32)
+  const field = '<span data-moji-variable="' + variableId + '" data-name="受众" data-moji-field="true">产品组</span>'
+  const content = prefix + '<section data-moji-version="true"><p>第一版</p></section>' +
+    '<section data-moji-version="true" data-moji-title="周报"><h2>项目进展</h2><p><strong>发给</strong>' + field +
+    '</p><ul><li><p>安排评审</p></li></ul></section><section data-moji-version="true" data-moji-title="下一版"><p>末稿</p></section>'
+  await load(page, content, true)
+  const sheets = page.locator('.moji-version-sheet')
+  const headings = page.locator('.moji-sheet-header h2')
+  const source = sheets.nth(1)
+  const copy = sheets.nth(2)
+  const duplicate = async () => {
+    const trigger = source.getByRole('button', { name: '更多操作：周报', exact: true })
+    if (isMobile) await trigger.tap()
+    else await trigger.click()
+    const item = page.getByRole('menuitem', { name: '创建副本' })
+    if (isMobile) await item.tap()
+    else await item.click()
+  }
+  await sheets.first().getByRole('textbox').focus()
+  await duplicate()
+  await expect(headings).toHaveText(['版本 1', '周报', '周报 · 副本', '下一版'])
+  await expect(copy.getByRole('textbox', { name: '笔记正文' })).toBeFocused()
+  await expect(copy.locator('.tiptap h2')).toHaveText('项目进展')
+  await expect(copy.locator('strong')).toHaveText('发给')
+  await expect(copy.locator('.tiptap > ul:last-child')).toHaveText('安排评审')
+  await expect(source.locator('.tiptap > ul:last-child')).toHaveText('安排评审')
+  await expect(copy.locator('.moji-variable')).not.toHaveAttribute('data-moji-variable', variableId)
+  const input = copy.getByRole('textbox', { name: '受众' })
+  await input.press('Control+a')
+  await page.keyboard.insertText('运营组')
+  await expect(input).toHaveText('运营组')
+  await expect(source.getByRole('textbox', { name: '受众' })).toHaveText('产品组')
+  const saved = await page.evaluate(() => (window as any).MojiEditor.snapshot())
+  expect(new Set(saved.variables.map((v: any) => v.id)).size).toBe(2)
+  await load(page, '切换记录')
+  await load(page, saved.content, true, saved.variables)
+  await expect(source.getByRole('textbox', { name: '受众' })).toHaveText('产品组')
+  await expect(input).toHaveText('运营组')
+  await duplicate()
+  await expect(headings).toHaveText(['版本 1', '周报', '周报 · 副本 2', '周报 · 副本', '下一版'])
+  await expect(input).toHaveText('产品组')
 })

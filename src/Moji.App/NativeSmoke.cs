@@ -32,6 +32,8 @@ internal static partial class NativeSmoke
             await Script(editor,"window.MojiEditor.editor.commands.insertContent('Hello 世界')");await Render();var id=vm.SelectedId;
             if(!EditorContent.IsDocument(vm.State!.Notes.First(n=>n.Id==id).Content)||!EditorContent.Plain(vm.State.Notes.First(n=>n.Id==id).Content).Contains("Hello 世界"))throw new Exception("WebView bridge did not save the actual editor document");
             checks.Add("bundled Tiptap editor loads inside WPF and saves through the native bridge");
+            await CheckVersionActions(window, editor, output);
+            checks.Add("copy places only the version body on the Windows clipboard. The version menu creates a duplicate and confirms its deletion");
             await CheckFocusMode(window, editor, output);
             checks.Add("F11 fills only the client area, preserves the native frame, user resizes and maximized state, and keeps the same editor");
             var recordSearch=FindNamed<TextBox>(window,"RecordSearch")!;

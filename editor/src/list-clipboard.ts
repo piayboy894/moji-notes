@@ -19,7 +19,20 @@ function orderedMarker(value: number, style: string): string {
 // Read positions in the original document so a selection starting partway
 // through a list keeps the numbering visible on screen. HTML uses PM's serializer.
 export function listClipboardText(_slice: Slice, view: EditorView): string {
-  const { doc, selection: { from, to }, schema } = view.state
+  const { from, to } = view.state.selection
+  const result = clipboardRange(view, from, to)
+  // Delegate ordinary selections to Tiptap's normal serializer.
+  return result.hasList ? result.text : ''
+}
+
+// A version can be copied while the caret is in a different page. Read its
+// document directly so copying never changes the live selection or undo stack.
+export function versionClipboardText(view: EditorView): string {
+  return clipboardRange(view, 0, view.state.doc.content.size).text
+}
+
+function clipboardRange(view: EditorView, from: number, to: number) {
+  const { doc, schema } = view.state
   const serializers = getTextSerializersFromSchema(schema)
   const lines: string[] = []
   const styles = new Map<number, string>()
@@ -57,6 +70,5 @@ export function listClipboardText(_slice: Slice, view: EditorView): string {
     lines.push(prefix + line)
     return false
   })
-  // A falsy result delegates ordinary selections to Tiptap's normal serializer.
-  return hasList ? lines.join('\n') : ''
+  return { hasList, text: lines.join('\n') }
 }

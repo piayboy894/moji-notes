@@ -1,8 +1,8 @@
-import {Editor} from '@tiptap/core'
+import {Editor, type JSONContent} from '@tiptap/core'
 import {type Node as DocumentNode} from '@tiptap/pm/model'
 import {editorOptions} from './editor-options'
 import palettes from '../../assets/themes.json'
-import {convertVariable,selectedVariableName,selectedRange} from './prompt-field'
+import {convertVariable,newVariableId,selectedVariableName,selectedRange} from './prompt-field'
 export {MojiVariable} from './prompt-field'
 import {EditorState} from '@tiptap/pm/state'
 export const PREFIX='<!--moji:tiptap:2-->'
@@ -117,15 +117,32 @@ function activatePage(page: Editor) {
   if (editor !== page) { editor = page; publishPages() }
   selection()
 }
-function newPage(html: string, editable: boolean) {
-  const page = new Editor({ ...editorOptions(), content: html, editable, parseOptions: { preserveWhitespace: 'full' } })
+function newPage(content: string | JSONContent, editable: boolean) {
+  const page = new Editor({ ...editorOptions(), content, editable, parseOptions: { preserveWhitespace: 'full' } })
   watch(page)
   return page
 }
-export function addVersion() {
+// Keep text, marks, fields and images intact. Never share a field ID with
+// the original or mutate its ProseMirror attributes in place.
+function duplicateContent(node: JSONContent): JSONContent {
+  if (node.type === 'mojiVariable')
+    return { ...node, attrs: { ...node.attrs, id: newVariableId() } }
+  return node.content ? { ...node, content: node.content.map(duplicateContent) } : node
+}
+
+export function addVersion(source?: Editor) {
   if (!current?.prompt || !editor?.isEditable) return
-  const page = newPage('<p></p>', true)
-  pages = [...pages, page]
+  const index = source ? pages.indexOf(source) : pages.length - 1
+  if (index < 0 || (source && !source.isEditable)) return
+  const page = newPage(source ? duplicateContent(source.getJSON()) : '<p></p>', true)
+  if (source) {
+    const names = new Set(pages.map(versionLabel))
+    const base = versionLabel(source, index) + ' · 副本'
+    let name = base
+    for (let n = 2; names.has(name); n++) name = base + ' ' + n
+    versionNames.set(page, name)
+  }
+  pages = [...pages.slice(0, index + 1), page, ...pages.slice(index + 1)]
   editor = page
   dirty = true
   emit()

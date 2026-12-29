@@ -38,8 +38,9 @@ export function editorOptions(): Partial<EditorOptions> {
       EditorIndent,
       EditorHeadings,
       StarterKit.configure({
-        // An appended paragraph would join Ctrl+A and defeat the next heading toggle.
-        trailingNode: { notAfter: ["heading"] },
+        // A focus transaction must not append a blank paragraph to a heading
+        // or a list when opening a version or jumping to its duplicate.
+        trailingNode: { notAfter: ["heading", "orderedList", "bulletList", "taskList"] },
         codeBlock: { enableTabIndentation: true, tabSize: 4 },
         horizontalRule: false,
         link: {
@@ -64,6 +65,7 @@ export function editorOptions(): Partial<EditorOptions> {
         showOnlyCurrent: false,
         // Never insert a placeholder node into the saved document.
         emptyEditorClass: "moji-empty",
+        emptyNodeClass: "moji-empty-paragraph",
       }),
       ImageUploadNode.configure({
         accept: "image/*",

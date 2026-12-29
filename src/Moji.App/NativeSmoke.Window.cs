@@ -40,6 +40,31 @@ internal static partial class NativeSmoke
         bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
+    private static async Task CheckVersionActions(MainWindow window, SharedEditorView editor, string output)
+    {
+        var web = editor.Browser.CoreWebView2;
+        window.Activate();
+        editor.Browser.Focus();
+        await Render();
+        await web.CallDevToolsProtocolMethodAsync("Runtime.evaluate", Json.Serialize(new {
+            expression = "document.querySelector('.moji-copy-version').click()", userGesture = true
+        }));
+        await Until(() => Clipboard.GetText() == "Hello 世界");
+        Task OpenMenu(int index) => Script(editor, $"document.querySelectorAll('.moji-version-more')[{index}].dispatchEvent(new KeyboardEvent('keydown',{{key:'ArrowDown',bubbles:true,cancelable:true}}))");
+        await OpenMenu(0);
+        if (await web.ExecuteScriptAsync("!!document.querySelector('.moji-delete-version')") != "false")
+            throw new Exception("The last prompt version cannot be removed");
+        await Script(editor, "Array.from(document.querySelectorAll('.moji-version-menu [role=menuitem]')).find(i=>i.textContent==='创建副本').click()");
+        await OpenMenu(1);
+        if (await web.ExecuteScriptAsync("document.querySelectorAll('.moji-version-sheet').length===2 && document.querySelectorAll('.moji-version-sheet .tiptap')[1].innerText==='Hello 世界' && !!document.querySelector('.moji-version-menu .moji-delete-version')") != "true")
+            throw new Exception("Missing prompt duplicate or version action menu");
+        CaptureFrame(window, Path.Combine(output, "prompt-version-menu.png"));
+        await Script(editor, "document.querySelector('.moji-delete-version').click()");
+        await Script(editor, "document.querySelector('.moji-delete-dialog[open] .confirm').click()");
+        if (await web.ExecuteScriptAsync("document.querySelectorAll('.moji-version-sheet').length") != "1")
+            throw new Exception("Prompt duplicate was not removed");
+    }
+
     private static async Task CheckFocusMode(MainWindow window, SharedEditorView editor, string output)
     {
         var title = FindNamed<TextBox>(window, "RecordTitle")!;
