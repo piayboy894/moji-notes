@@ -53,7 +53,8 @@ internal static partial class NativeSmoke
         {
             NotebookId = vm.View, Title = name, Content = text, CreatedAt = time, UpdatedAt = time - hours * 3600000L
         };
-        vm.Change(w => w with { Preferences = w.Preferences with { Theme = "light" }, Notes = [.. w.Notes,
+        vm.Change(w => w with { Preferences = w.Preferences with { Theme = "light" },
+            Notes = [.. w.Notes.Select(n => n.Id == vm.SelectedId ? n with { Title = "写作草稿" } : n),
             Sample("需求评审", "确认搜索入口和筛选条件的优先级", 2),
             Sample("会议纪要", "周三同步项目进度和待办事项", 4),
             Sample("下周计划", "整理访谈记录，准备原型演示", 6),
@@ -64,9 +65,16 @@ internal static partial class NativeSmoke
         CheckRowRules(list);
         window.ToggleRecordPin(((NoteRow)list.Items[3]).Note.Id);
         await Render();
-        CheckRowRules(list);
         CaptureFrame(window, Path.Combine(output, "window-before.png"));
+        CheckRowRules(list);
         CaptureElement(list, Path.Combine(output, "rows-light.png"));
+        var filter = FindNamed<TextBox>(window, "RecordSearch")!;
+        filter.Text = "资料清单";
+        await Render();
+        CheckRowRules(list, single: true);
+        filter.Clear();
+        await Render();
+        CheckRowRules(list);
         var sidebar = window.NotebookSidebar.IsVisible;
         var frame = Frame();
         var text = await browser.CoreWebView2.ExecuteScriptAsync("window.MojiEditor.editor.getHTML()");
@@ -132,18 +140,20 @@ internal static partial class NativeSmoke
         await Render();
     }
 
-    private static void CheckRowRules(ListBox list)
+    private static void CheckRowRules(ListBox list, bool single = false)
     {
         var visible = 0;
         foreach (var row in FindAll<ListBoxItem>(list))
         {
             var rule = (Border)row.Template.FindName("rowRule", row);
             var index = list.ItemContainerGenerator.IndexFromContainer(row);
-            if (rule.IsVisible != (index > 0 && !row.IsSelected) || rule.IsHitTestVisible || rule.Height != 1)
+            var betweenPlainRows = index > 0 && !row.IsSelected && !list.SelectedItems.Contains(list.Items[index - 1]);
+            if (rule.IsVisible != betweenPlainRows || rule.IsHitTestVisible || rule.Height != 1)
                 throw new Exception($"Unexpected reading-list rule at row {index}");
             if (rule.IsVisible) visible++;
         }
-        if (visible < 2) throw new Exception("No dividers between consecutive reading rows");
+        if (single ? list.Items.Count != 1 || visible != 0 : visible < 2)
+            throw new Exception($"Unexpected divider count {visible} for {list.Items.Count} records");
     }
 
     private static async Task CheckWindowThemes(MainWindow window, SharedEditorView editor, string output)

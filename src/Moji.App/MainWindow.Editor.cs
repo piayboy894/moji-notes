@@ -93,8 +93,6 @@ public partial class MainWindow
         trashCount=Ui.Text("",12);trashCount.Foreground=Ui.Resource("Sub");clearTrashButton=Ui.Button("清空回收站",EmptyTrash);clearTrashButton.Name="EmptyTrash";clearTrashButton.Style=(Style)FindResource("QuietDangerButton");clearTrashButton.FontSize=12;clearTrashButton.Padding=new Thickness(8,6,8,6);clearTrashButton.MinHeight=32;var trashRow=new DockPanel();DockPanel.SetDock(clearTrashButton,Dock.Right);trashRow.Children.Add(clearTrashButton);trashRow.Children.Add(trashCount);trashActions=Ui.Stack(trashRow);trashActions.Margin=new Thickness(0,12,0,0);header.Children.Add(trashActions);UpdateTrashActions();DockPanel.SetDock(header,Dock.Top);left.Children.Add(header);
         noteList=new ListBox{Name="RecordList",SelectionMode=SelectionMode.Extended,ItemsSource=noteRows,Margin=new Thickness(6,0,6,8)};
         noteList.ItemContainerStyle = (Style)FindResource("ReadingRow");
-        // Keep the first-row marker in sync with filtering, reordering and virtualization.
-        noteList.AlternationCount = int.MaxValue;
         noteList.SetValue(ScrollViewer.CanContentScrollProperty,true);
         VirtualizingPanel.SetIsVirtualizing(noteList,true);
         VirtualizingPanel.SetScrollUnit(noteList,ScrollUnit.Pixel);
@@ -113,7 +111,7 @@ public partial class MainWindow
         """;
         noteList.ItemTemplate=(DataTemplate)XamlReader.Parse(template);
         noteList.AddHandler(Button.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is Button{Tag:NoteRow row}button){if(button.Name=="RecordPin"){e.Handled=true;ToggleRecordPin(row.Note.Id);}}}));
-        noteList.SelectionChanged+=(_,_)=>{if(refreshingNotes||inOverview)return;if(selectingRecords){UpdateRecordSelectionUi();return;}if(noteList.SelectedItem is NoteRow row){if(VM.SelectedId!=row.Note.Id)editingCredentialId="";VM.SelectedId=row.Note.Id;RenderEditor(row.Note);}};
+        noteList.SelectionChanged+=(_,_)=>{if(refreshingNotes||inOverview)return;UpdateRecordSelectionUi();if(selectingRecords)return;if(noteList.SelectedItem is NoteRow row){if(VM.SelectedId!=row.Note.Id)editingCredentialId="";VM.SelectedId=row.Note.Id;RenderEditor(row.Note);}};
         noteList.PreviewMouseRightButtonDown+=(_,e)=>{var source=e.OriginalSource as DependencyObject;while(source!=null&&source is not ListBoxItem)source=VisualTreeHelper.GetParent(source);if(source is ListBoxItem item&&!item.IsSelected){noteList.SelectedItem=item.DataContext;item.Focus();}};
         AttachRecordDrag(noteList);
         noteList.ContextMenu=new ContextMenu();noteList.ContextMenuOpening+=(_,_)=>noteList.ContextMenu=BuildListMenu();noteList.PreviewKeyDown+=(_,e)=>{
@@ -136,8 +134,23 @@ public partial class MainWindow
         try{noteList.UnselectAll();noteList.SelectionMode=active?SelectionMode.Multiple:SelectionMode.Extended;foreach(var row in noteRows)row.SetSelecting(active);if(!active)noteList.SelectedItem=noteRows.FirstOrDefault(r=>r.Note.Id==VM.SelectedId);}finally{refreshingNotes=false;}
         UpdateRecordSelectionUi();
     }
+    private void UpdateReadingRules()
+    {
+        // WPF alternation indexes belong to realized containers and can start at
+        // a nonzero value after Move. Derive boundaries from the ordered rows.
+        if (noteList == null || inOverview) return;
+        var selected = noteList.SelectedItems.Cast<NoteRow>().ToHashSet();
+        var previousPlain = false;
+        foreach (var row in noteRows)
+        {
+            var plain = !selected.Contains(row);
+            row.ShowRuleAbove = plain && previousPlain;
+            previousPlain = plain;
+        }
+    }
     private void UpdateRecordSelectionUi()
     {
+        UpdateReadingRules();
         if(recordTools==null||recordSelectionTools==null||noteList==null)return;recordTools.Visibility=selectingRecords?Visibility.Collapsed:Visibility.Visible;recordSelectionTools.Visibility=selectingRecords?Visibility.Visible:Visibility.Collapsed;recordSelectionCount!.Text="已选 "+noteList.SelectedItems.Count;recordSelectionDelete!.IsEnabled=noteList.SelectedItems.Count>0;recordSelectAll!.Content=noteList.SelectedItems.Count>0&&noteList.SelectedItems.Count==noteRows.Count?"取消全选":"全选";
     }
     private void UpdateTrashActions(){if(trashActions==null)return;var count=VM.State!.Notes.Count(n=>n.DeletedAt!=null&&n.PurgedAt==null);trashActions.Visibility=VM.View=="trash"?Visibility.Visible:Visibility.Collapsed;trashCount!.Text=$"{count} 条记录";clearTrashButton!.IsEnabled=count>0;}
@@ -430,6 +443,7 @@ public partial class MainWindow
         if(VM.View=="home"){RenderDashboard();return;}
         if(noteList==null||VM.View=="trash")return;var selected=noteList.SelectedItems.Cast<NoteRow>().Select(r=>r.Note.Id).ToHashSet();refreshingNotes=true;
         try{var order=VM.Filtered().Select(n=>n.Id).ToList();for(var i=0;i<order.Count;i++){var at=noteRows.ToList().FindIndex(r=>r.Note.Id==order[i]);if(at>=0&&at!=i)noteRows.Move(at,i);}foreach(var row in noteRows)if(selected.Contains(row.Note.Id)&&!noteList.SelectedItems.Contains(row))noteList.SelectedItems.Add(row);}finally{refreshingNotes=false;}
+        UpdateReadingRules();
     }
     private ContextMenu NoteMenu(string id)
     {

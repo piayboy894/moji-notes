@@ -222,6 +222,16 @@ internal sealed class NoteRow(Note note, NoteMode mode) : INotifyPropertyChanged
     public NoteMode Mode { get; } = mode;
     public Note Note { get; private set; } = note;
     public string Title => string.IsNullOrWhiteSpace(Note.Title) ? "未命名记录" : Note.Title;
+    public bool ShowRuleAbove
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(ShowRuleAbove)));
+        }
+    }
     public bool IsSelecting {get;private set;}
     public void SetSelecting(bool value){IsSelecting=value;PropertyChanged?.Invoke(this,new(nameof(IsSelecting)));}
     public bool IsPinned=>Note.Pinned;

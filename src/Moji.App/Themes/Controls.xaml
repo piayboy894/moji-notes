@@ -118,21 +118,20 @@
         <ControlTemplate TargetType="ListBoxItem">
           <Grid>
             <!-- Use the existing four-pixel gap. Only the following row draws a rule. -->
-            <Border Name="rowRule" Height="1" Margin="12,0" VerticalAlignment="Top"
+            <Border Name="rowRule" Height="1" Margin="12,0" VerticalAlignment="Top" Visibility="Collapsed"
                     Background="{DynamicResource FrostRule}" IsHitTestVisible="False"/>
             <Border Name="item" Background="Transparent" Padding="12,10" Margin="0,2" CornerRadius="11">
               <ContentPresenter/>
             </Border>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="ItemsControl.AlternationIndex" Value="0">
-              <Setter TargetName="rowRule" Property="Visibility" Value="Collapsed"/>
-            </Trigger>
+            <DataTrigger Binding="{Binding ShowRuleAbove}" Value="True">
+              <Setter TargetName="rowRule" Property="Visibility" Value="Visible"/>
+            </DataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="item" Property="Background" Value="{DynamicResource FrostHover}"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="rowRule" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="item" Property="Background" Value="{DynamicResource AccentLight}"/>
               <Setter Property="Foreground" Value="{DynamicResource OnSelected}"/>
             </Trigger>
