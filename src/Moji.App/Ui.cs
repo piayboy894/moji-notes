@@ -32,7 +32,7 @@ internal static class Ui
     { var dialog = new Window { Title = title, Owner = owner, Width = width, MinWidth = width, MaxHeight = 850, SizeToContent = height == 0 ? SizeToContent.Height : SizeToContent.Manual, Height = height == 0 ? 450 : height, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = height == 0 ? ResizeMode.NoResize : ResizeMode.CanResizeWithGrip, ShowInTaskbar = false, Content = content }; DesktopNativeUi.Decorate(dialog); return dialog; }
     public static bool IsDark(string? theme)=>theme == "dark" || (theme == "system" && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is int light && light == 0);
     public static Moji.Core.AppPalette Palette(Moji.Core.Preferences preferences)=>Moji.Core.ThemeCatalog.Resolve(preferences,IsDark(preferences.Theme));
-    private static (string Id, bool Glass) appliedPalette;
+    internal static Moji.Core.AppPalette CurrentPalette { get; private set; } = Moji.Core.ThemeCatalog.All.First();
     // Keep the theme catalog opaque. Transparency belongs to the native surface,
     // never to its text, controls or WebView2. Existing brushes stay live on theme changes.
     private static Dictionary<string, string> Materials(Moji.Core.AppPalette palette, bool glass)
@@ -66,7 +66,7 @@ internal static class Ui
     public static void InitializeTheme()
     {
         Application.Current.Resources["AppFont"]=new FontFamily("Microsoft YaHei UI, Segoe UI");
-        paletteState.Values=Materials(Moji.Core.ThemeCatalog.All.First(), TransparencyEnabled);
+        paletteState.Values=Materials(CurrentPalette, TransparencyEnabled);
         foreach(var key in paletteState.Values.Keys){var brush=new SolidColorBrush();System.Windows.Data.BindingOperations.SetBinding(brush,SolidColorBrush.ColorProperty,new System.Windows.Data.Binding("["+key+"]"){Source=paletteState});Application.Current.Resources[key]=brush;}
     }
     private static string appliedFont="";
@@ -74,20 +74,16 @@ internal static class Ui
     {
         var font=InstalledFonts.Resolve(requested);if(appliedFont==font)return;appliedFont=font;Application.Current.Resources["AppFont"]=new FontFamily(font);
     }
-    public static void RefreshSystemTheme(Moji.Core.Preferences preferences)
-    {
-        appliedPalette = default;
-        Theme(preferences);
-    }
+    public static void RefreshSystemTheme(Moji.Core.Preferences preferences) => Theme(preferences, refresh: true);
     public static void Theme(string theme)=>Theme(new Moji.Core.Preferences{Theme=theme});
-    public static void Theme(Moji.Core.Preferences preferences)
+    public static void Theme(Moji.Core.Preferences preferences, bool refresh = false)
     {
         ApplyFont(preferences.FontFamily);
         var palette = Palette(preferences);
         // Avoid registry I/O while typing. System settings changes invalidate this cache.
-        if (appliedPalette.Id == palette.Id) return;
-        appliedPalette = (palette.Id, TransparencyEnabled);
-        paletteState.Update(Materials(palette, appliedPalette.Glass));
-        foreach(Window window in Application.Current.Windows)DesktopNativeUi.ApplyCaption(window);
+        if (!refresh && CurrentPalette.Id == palette.Id) return;
+        CurrentPalette = palette;
+        paletteState.Update(Materials(palette, TransparencyEnabled));
+        foreach (Window window in Application.Current.Windows) WindowCaption.Apply(window);
     }
 }

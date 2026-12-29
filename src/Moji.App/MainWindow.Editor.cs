@@ -93,6 +93,8 @@ public partial class MainWindow
         trashCount=Ui.Text("",12);trashCount.Foreground=Ui.Resource("Sub");clearTrashButton=Ui.Button("清空回收站",EmptyTrash);clearTrashButton.Name="EmptyTrash";clearTrashButton.Style=(Style)FindResource("QuietDangerButton");clearTrashButton.FontSize=12;clearTrashButton.Padding=new Thickness(8,6,8,6);clearTrashButton.MinHeight=32;var trashRow=new DockPanel();DockPanel.SetDock(clearTrashButton,Dock.Right);trashRow.Children.Add(clearTrashButton);trashRow.Children.Add(trashCount);trashActions=Ui.Stack(trashRow);trashActions.Margin=new Thickness(0,12,0,0);header.Children.Add(trashActions);UpdateTrashActions();DockPanel.SetDock(header,Dock.Top);left.Children.Add(header);
         noteList=new ListBox{Name="RecordList",SelectionMode=SelectionMode.Extended,ItemsSource=noteRows,Margin=new Thickness(6,0,6,8)};
         noteList.ItemContainerStyle = (Style)FindResource("ReadingRow");
+        // Keep the first-row marker in sync with filtering, reordering and virtualization.
+        noteList.AlternationCount = int.MaxValue;
         noteList.SetValue(ScrollViewer.CanContentScrollProperty,true);
         VirtualizingPanel.SetIsVirtualizing(noteList,true);
         VirtualizingPanel.SetScrollUnit(noteList,ScrollUnit.Pixel);
@@ -275,7 +277,7 @@ public partial class MainWindow
         recordSurface=new DockPanel{Background=Ui.Resource("Panel"),Name="RecordSurface"};recordSurface.SetResourceReference(Panel.BackgroundProperty,"Panel");
         recordFavorite=Ui.Icon("Star",ToggleCurrentFavorite,"收藏");
         var more=Ui.Icon("More",()=>{},"更多操作");more.Click+=(_,_)=>{if(CurrentNote() is {} n){more.ContextMenu=NoteMenu(n.Id);more.ContextMenu.PlacementTarget=more;more.ContextMenu.IsOpen=true;}};
-        recordActions=Ui.Row(recordFavorite,Ui.Icon("Restore",()=>{if(CurrentNote() is {} n)HistoryDialog(n.Id);},"版本历史"),Ui.Icon("Focus",ToggleFocus,"专注模式"),more);
+        recordActions=Ui.Row(recordFavorite,Ui.Icon("Restore",()=>{if(CurrentNote() is {} n)HistoryDialog(n.Id);},"版本历史"),Ui.Icon("Focus",ToggleFocus,"窗口内全屏"),more);
         recordTitle = CreateRecordTitle("");
         recordTitle.GotKeyboardFocus+=(_,_)=>cachedEditor?.ClearSelectionAvailability();recordTitle.PreviewKeyDown+=async(_,e)=>{if(e.Key is Key.Enter or Key.Tab&&Keyboard.Modifiers==ModifierKeys.None){e.Handled=true;if(sharedEditor!=null)await sharedEditor.Command("focus");}};
         recordTitle.TextChanged+=(_,_)=>{if(!refreshingTitle&&recordEpoch==VM.WorkspaceEpoch&&recordContext==VM.SelectedId&&VM.State?.Notes.Any(n=>n.Id==recordContext&&n.PurgedAt==null)==true)VM.EditNote(recordContext,n=>n with{Title=recordTitle.Text.Replace("\r\n"," ").Replace('\r',' ').Replace('\n',' ')});};
@@ -343,7 +345,7 @@ public partial class MainWindow
             more.ContextMenu.IsOpen = true;
         };
         var actions = Ui.Row(edit, favorite, Ui.Icon("Restore", () => HistoryDialog(note.Id), "版本历史"),
-            Ui.Icon("Focus", ToggleFocus, "专注模式"), more);
+            Ui.Icon("Focus", ToggleFocus, "窗口内全屏"), more);
         UpdateBookPath(book);
         var title = titleBox = CreateRecordTitle(note.Title);
         var epoch = VM.WorkspaceEpoch;

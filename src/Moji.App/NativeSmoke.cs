@@ -33,7 +33,7 @@ internal static partial class NativeSmoke
             if(!EditorContent.IsDocument(vm.State!.Notes.First(n=>n.Id==id).Content)||!EditorContent.Plain(vm.State.Notes.First(n=>n.Id==id).Content).Contains("Hello 世界"))throw new Exception("WebView bridge did not save the actual editor document");
             checks.Add("bundled Tiptap editor loads inside WPF and saves through the native bridge");
             await CheckFocusMode(window, editor, output);
-            checks.Add("title and WebView F11 fill the monitor, preserve the live editor, and restore the original window on exit or navigation");
+            checks.Add("F11 fills only the client area, preserves the native frame, user resizes and maximized state, and keeps the same editor");
             var recordSearch=FindNamed<TextBox>(window,"RecordSearch")!;
             recordSearch.Text="a-unique-empty-filter";
             await Render();
@@ -96,8 +96,8 @@ internal static partial class NativeSmoke
             otherContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(otherRow);var pinnedButton=FindNamed<Button>(otherContainer,"RecordPin")!;if(FindAll<NativeIcon>(pinnedButton).Single().Kind!="PinFilled"||((SolidColorBrush)pinnedButton.Background).Color!=((SolidColorBrush)Ui.Resource("Accent")).Color)throw new Exception("Pinned action must use the filled icon and strong checked state");
             var currentContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);if(FindNamed<Button>(window,"ListOptions")!=null||((Border)currentContainer.Template.FindName("item",currentContainer)).Background!=Ui.Resource("AccentLight")||currentContainer.Foreground!=Ui.Resource("OnSelected")||currentContainer.Template.FindName("mark",currentContainer)!=null)throw new Exception("Reading selection must have a subtle fill, clear type and no duplicate header menu");checks.Add("current note has a subtle highlight and a filled pin without a duplicate header menu");
             FindNamed<Button>(window,"SelectRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(FindNamed<Button>(window,"DeleteSelectedRecords")!.IsEnabled||list.SelectedItems.Count!=0)throw new Exception("Entering selection must be explicit and empty");FindNamed<Button>(window,"SelectAllRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(list.SelectedItems.Count!=list.Items.Count||vm.SelectedId!=id||!ReferenceEquals(editor,await window.ReadyEditor()))throw new Exception("Batch selection must retain the active document");Capture(window,Path.Combine(output,"record-selection-mode.png"));FindNamed<Button>(window,"SelectAllRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(list.SelectedItems.Count!=0||FindNamed<Button>(window,"CancelRecordSelection")?.IsVisible!=true)throw new Exception("Clearing checks must not leave selection mode");FindNamed<Button>(window,"CancelRecordSelection")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(((NoteRow)list.SelectedItem).Note.Id!=id)throw new Exception("Cancel must return to the same active record");checks.Add("explicit selection shows checkboxes/count, toggles all and cancels without opening another record");
-            var paletteContent=new StackPanel{Margin=new Thickness(24)};window.RenderThemeSettings(paletteContent);var paletteDialog=Ui.Dialog(window,"主题",new Border{Background=Ui.Resource("Bg"),Child=new ScrollViewer{Content=paletteContent}},600,650);paletteDialog.Show();var unchanged=vm.State.Notes.First(n=>n.Id==id).Content;
-            foreach(var palette in ThemeCatalog.All){FindNamed<Button>(paletteDialog,"Theme_"+palette.Id)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(((SolidColorBrush)Ui.Resource("Ink")).Color!=(Color)ColorConverter.ConvertFromString(palette.Colors["Ink"])||((SolidColorBrush)Ui.Resource("OnAccent")).Color!=(Color)ColorConverter.ConvertFromString(palette.Colors["OnAccent"])||Ui.Palette(vm.State.Preferences).Id!=palette.Id||await editor.Browser.CoreWebView2.ExecuteScriptAsync("document.documentElement.dataset.palette")!=Json.Serialize(palette.Id)||vm.State.Notes.First(n=>n.Id==id).Content!=unchanged)throw new Exception("Palette did not reach the persistent native/editor surface");Capture(window,Path.Combine(output,"theme-"+palette.Id+".png"));}Capture(paletteDialog,Path.Combine(output,"theme-picker.png"));FindNamed<Button>(paletteDialog,"Theme_cloud")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));paletteDialog.Close();await Render();checks.Add("six visual theme cards update native and web colors without changing the active record or its content");
+            await CheckWindowThemes(window, editor, output);
+            checks.Add("all six palettes reach the editor and native controls without changing content. Settings and owner captions change together");
             var chosenFont=InstalledFonts.All.FirstOrDefault(f=>f.Id=="Consolas")??InstalledFonts.All.First(f=>f.Id.Length>0);var fontBefore=vm.State.Notes.First(n=>n.Id==id).Content;var fontDialog=window.BuildFontPicker(window,()=>{});fontDialog.Show();await Render();FindNamed<TextBox>(fontDialog,"FontSearch")!.Text=chosenFont.Name;var fontList=FindNamed<ListBox>(fontDialog,"InstalledFontList")!;fontList.SelectedItem=chosenFont;await Render();Capture(fontDialog,Path.Combine(output,"font-picker.png"));FindNamed<Button>(fontDialog,"ApplyDisplayFont")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(vm.State.Preferences.FontFamily!=chosenFont.Id||window.FontFamily.Source!=chosenFont.Family||!(await editor.Browser.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.querySelector('.tiptap')).fontFamily")).Contains(chosenFont.Id)||fontBefore!=vm.State.Notes.First(n=>n.Id==id).Content||!ReferenceEquals(editor,await window.ReadyEditor()))throw new Exception("Installed display font did not reach the existing UI and editor safely");vm.Change(w=>w with{Preferences=w.Preferences with{FontFamily=""}},"edit");await Render();checks.Add("installed fonts can be searched, previewed and applied to native UI and existing editor without editing content");
             window.Activate();editor.Browser.Focus();await Render();
             await Script(editor,"const e=window.MojiEditor.editor;e.commands.insertContent({type:'image',attrs:{src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAYAAAABtjuPAAABeElEQVR4nO3RQQ0CABDEQBRjCDk4QBEW+JBesjNJFfTxAAAAAAAAAAAAAAAAAAAAAOBHz9f7o/9WPz6tnrNQ/fi0es5C9ePT6jkL1Y9Pq+csVD8+rZ6zUP34tHrOQvXj0+o5C9WPT6vnLFQ/Pq2es1D9+LR6zkL149PqOQvVj0+r5yxUPz6tnrNQ/fi0es5C9ePT6jkL1Y9Pq+csVD8+rZ6zUP34tHrOQvXj0+o5C9WPT6vnLFQ/Pq2es1D9+LR6zkL149PqOQvVj0+r5yxUPz6tnrNQ/fi0es5C9ePT6jkL1Y9Pq+csVD8+rZ6zUP34tHrOQvXj0+o5C9WPT6vnLFQ/Pq2es1D9+LR6zkL149PqOQvVj0+r5yxUPz6tnrNQ/fi0es5C9ePT6jkL1Y9Pq+csVD8+rZ6zUP34tHrOQvXj0+o5C9WPT6vnLFQ/Pq2es1D9+LR6zkL149PqOQvVj0+r5yxUPwYAAAAAAAAAAAAAAAAAAICffQGkmZgjyMdk4wAAAABJRU5ErkJggg==',width:160,alt:'背景测试'}});let at=0;e.state.doc.descendants((n,p)=>{if(n.type.name==='image')at=p});e.view.focus();e.commands.setNodeSelection(at)");for(var attempt=0;attempt<60&&await editor.Browser.CoreWebView2.ExecuteScriptAsync("Boolean(document.querySelector('button[aria-label=透明网格]'))")!="true";attempt++)await Task.Delay(50);await Script(editor,"document.querySelector('button[aria-label=透明网格]').click()");await editor.Flush();if(!vm.State.Notes.First(n=>n.Id==id).Content.Contains("data-moji-image-background=\"checker\""))throw new Exception("Selected image background did not persist through the native bridge");await using(var imageStream=File.Create(Path.Combine(output,"image-background.png")))await editor.Browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,imageStream);checks.Add("selected image toolbar sets a saved checkerboard background without modifying the original image bytes");
@@ -153,45 +153,6 @@ internal static partial class NativeSmoke
             await File.WriteAllTextAsync(Path.Combine(output,"report.json"),Json.Serialize(new{success=true,framework="WPF / WebView2 / Tiptap 3.34.0 official Simple Editor",embeddedBrowser=true,editorReadyMilliseconds,bootstrapperInvocations=EditorFiles.BootstrapperInvocations,hasFixedRuntime=EditorFiles.HasFixedRuntime,sharedRuntime=CoreWebView2Environment.GetAvailableBrowserVersionString(),checks}));Application.Current.Shutdown(0);
         } catch(Exception e){await File.WriteAllTextAsync(Path.Combine(output,"report.json"),Json.Serialize(new{success=false,error=e.ToString(),checks}));Application.Current.Shutdown(1);}
     }
-    private static async Task CheckFocusMode(MainWindow window, SharedEditorView editor, string output)
-    {
-        var title = FindNamed<TextBox>(window, "RecordTitle")!;
-        var browser = editor.Browser;
-        var bounds = window.RestoreBounds;
-        var style = window.WindowStyle;
-        var resize = window.ResizeMode;
-        title.Focus();
-        title.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(title), 0, Key.F11)
-            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
-        await editor.RefreshAppearance();
-        await Render();
-        const string exit = "document.querySelector('.moji-focus-bar button[aria-label=退出全屏]')";
-        if (window.WindowStyle != WindowStyle.None || title.IsVisible || window.NotebookSidebar.IsVisible || window.AppHeader.IsVisible ||
-            Math.Abs(editor.ActualWidth - window.Root.ActualWidth) > 1 || Math.Abs(editor.ActualHeight - window.Root.ActualHeight) > 1 ||
-            await browser.CoreWebView2.ExecuteScriptAsync($"!!{exit} && Math.abs(innerWidth-screen.width)<=2 && Math.abs(innerHeight-screen.height)<=2") != "true")
-            throw new Exception("Full-screen editor does not fill the current monitor or lacks an exit control");
-        await using (var stream = File.Create(Path.Combine(output, "editor-fullscreen.png")))
-            await browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
-        await Script(editor, exit + ".click()");
-        await Until(() => title.IsVisible);
-        if (window.WindowStyle != style || window.ResizeMode != resize || window.WindowState != WindowState.Normal ||
-            Math.Abs(window.RestoreBounds.Width - bounds.Width) > 2 || Math.Abs(window.RestoreBounds.Height - bounds.Height) > 2)
-            throw new Exception("Floating exit did not restore the window");
-
-        window.WindowState = WindowState.Maximized;
-        await Render();
-        await Script(editor, "document.dispatchEvent(new KeyboardEvent('keydown',{key:'F11',bubbles:true}))");
-        await Until(() => window.WindowStyle == WindowStyle.None);
-        window.Navigate(window.VM.View, window.VM.SelectedId);
-        await window.ReadyEditor();
-        await Render();
-        if (window.WindowState != WindowState.Maximized || !title.IsVisible || !ReferenceEquals(browser, editor.Browser) ||
-            await browser.CoreWebView2.ExecuteScriptAsync($"!!{exit}") != "false")
-            throw new Exception("Navigation lost the maximized layout or recreated the browser");
-        window.WindowState = WindowState.Normal;
-        await Render();
-    }
-
     private static bool SelectedGlyphsVisible(Window window,TextBox box)
     {
         var root=(FrameworkElement)window.Content;var first=box.GetRectFromCharacterIndex(0);var last=box.GetRectFromCharacterIndex(box.Text.Length-1,true);first.Union(last);var at=box.TranslatePoint(first.TopLeft,root);var crop=new Int32Rect(Math.Max(0,(int)at.X),Math.Max(0,(int)at.Y),Math.Max(1,(int)Math.Ceiling(first.Width)),Math.Max(1,(int)Math.Ceiling(first.Height)));var image=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(root);var pixels=new byte[crop.Width*crop.Height*4];image.CopyPixels(crop,pixels,crop.Width*4,0);var ink=0;for(var i=0;i<pixels.Length;i+=4)if(pixels[i]<120&&pixels[i+1]<110&&pixels[i+2]<100&&pixels[i+3]>200)ink++;return ink>=box.Text.Length;

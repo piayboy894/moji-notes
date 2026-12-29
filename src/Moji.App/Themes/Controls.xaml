@@ -112,17 +112,27 @@
   <Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="4,2"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="item" Background="Transparent" BorderThickness="0" CornerRadius="13" Padding="13,10"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="item" Property="Background" Value="{DynamicResource RecordSelected}"/><Setter TargetName="item" Property="BorderBrush" Value="{DynamicResource RecordSelected}"/><Setter Property="Foreground" Value="{DynamicResource RecordSelectedInk}"/></Trigger><MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsSelected" Value="False"/></MultiTrigger.Conditions><Setter TargetName="item" Property="Background" Value="{DynamicResource Hover}"/><Setter TargetName="item" Property="BorderBrush" Value="{DynamicResource Outline}"/></MultiTrigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <Style x:Key="ReadingRow" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
     <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="4,0"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
-          <Border Name="item" Background="Transparent" Padding="12,10" CornerRadius="11">
-            <ContentPresenter/>
-          </Border>
+          <Grid>
+            <!-- Use the existing four-pixel gap. Only the following row draws a rule. -->
+            <Border Name="rowRule" Height="1" Margin="12,0" VerticalAlignment="Top"
+                    Background="{DynamicResource FrostRule}" IsHitTestVisible="False"/>
+            <Border Name="item" Background="Transparent" Padding="12,10" Margin="0,2" CornerRadius="11">
+              <ContentPresenter/>
+            </Border>
+          </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="ItemsControl.AlternationIndex" Value="0">
+              <Setter TargetName="rowRule" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="item" Property="Background" Value="{DynamicResource FrostHover}"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="rowRule" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="item" Property="Background" Value="{DynamicResource AccentLight}"/>
               <Setter Property="Foreground" Value="{DynamicResource OnSelected}"/>
             </Trigger>

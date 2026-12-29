@@ -7,7 +7,7 @@ public static class Shortcuts
         ("search", "全局搜索", "Ctrl+K"), ("new", "新建记录", "Ctrl+N"),
         ("save", "保存历史版本", "Ctrl+S"), ("cloud", "云存档", "Ctrl+Shift+S"),
         ("undo", "撤销", "Ctrl+Z"), ("redo", "重做", "Ctrl+Y"),
-        ("bold", "加粗", "Ctrl+B"), ("focus", "专注模式", "F11")
+        ("bold", "加粗", "Ctrl+B"), ("focus", "窗口内全屏", "F11")
     ];
     public static string Binding(Preferences preferences, string action) => preferences.Shortcuts.TryGetValue(action, out var value) ? value : Actions.First(a => a.Id == action).Default;
     public static string? Resolve(Preferences preferences, string chord) => string.IsNullOrEmpty(chord) ? null : Actions.FirstOrDefault(a => Binding(preferences, a.Id) == chord).Id;

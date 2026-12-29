@@ -36,11 +36,11 @@ public partial class MainWindow : Window
     private long clipboardAt;
     public MainWindow(WorkspaceViewModel? viewModel = null, bool smoke = false)
     {
-        InitializeComponent(); SourceInitialized+=(_,_)=>DesktopNativeUi.ApplyCaption(this); VM = viewModel ?? new(); InitializeChrome(); VM.DataChanged += DataChanged; VM.Notice += Toast;GlobalSearchInput.ContextMenu=DesktopNativeUi.TextMenu(GlobalSearchInput);
+        InitializeComponent(); WindowCaption.Attach(this); VM = viewModel ?? new(); InitializeChrome(); VM.DataChanged += DataChanged; VM.Notice += Toast;GlobalSearchInput.ContextMenu=DesktopNativeUi.TextMenu(GlobalSearchInput);
         VM.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(VM.SaveStatus)) UpdateSaveIndicator(); };
         TrashNav.ContextMenu=BuildTrashNavigationMenu();TrashNav.ContextMenuOpening+=(_,_)=>TrashNav.ContextMenu=BuildTrashNavigationMenu();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged+=SystemThemeChanged;
-        ToastPopup.PlacementTarget=Root;ToastPopup.CustomPopupPlacementCallback=(popup,target,offset)=>[new CustomPopupPlacement(new Point((target.Width-popup.Width)/2,Math.Max(0,target.Height-popup.Height-(fullScreen != null && ToastPopup.PlacementTarget == Root ? 80 : 24))),PopupPrimaryAxis.Vertical)];
+        ToastPopup.PlacementTarget=Root;ToastPopup.CustomPopupPlacementCallback=(popup,target,offset)=>[new CustomPopupPlacement(new Point((target.Width-popup.Width)/2,Math.Max(0,target.Height-popup.Height-(editorExpanded && ToastPopup.PlacementTarget == Root ? 80 : 24))),PopupPrimaryAxis.Vertical)];
         toastTimer.Tick += (_, _) => { ToastPopup.IsOpen=false; toastTimer.Stop(); };
         sessionTimer.Tick += (_, _) => SessionTick(); sessionTimer.Start();
         PreviewKeyDown += KeyDownHandler; Closing += ClosingHandler;
@@ -173,8 +173,8 @@ public partial class MainWindow : Window
         var action = Shortcuts.Resolve(VM.State!.Preferences, KeyChord(e));
         // The editor handles its own popovers and forwards these keys over the bridge.
         if (sharedEditor?.Browser.IsKeyboardFocusWithin == true && (e.Key == Key.Escape || action == "focus")) return;
-        if (e.Key == Key.Escape && fullScreen != null) { e.Handled = true; ExitFocus(); return; }
-        if (action == null && KeyChord(e) == "Ctrl+F" && fullScreen == null && sharedEditor?.Browser.IsKeyboardFocusWithin != true)
+        if (e.Key == Key.Escape && editorExpanded) { e.Handled = true; ExitFocus(); return; }
+        if (action == null && KeyChord(e) == "Ctrl+F" && !editorExpanded && sharedEditor?.Browser.IsKeyboardFocusWithin != true)
         {
             if (inOverview) { e.Handled = true; FocusOverviewSearch(); }
             else if (IsDetail && recordSearch != null)

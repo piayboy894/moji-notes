@@ -8,7 +8,9 @@ namespace Moji.App;
 
 public partial class MainWindow
 {
-    private FullScreenWindow? fullScreen;
+    // Focus is a layout of this workspace. The user owns the window placement,
+    // including any moves, resizes or snapping performed while writing.
+    private bool editorExpanded;
 
     private void EditorAction(string action)
     {
@@ -28,7 +30,7 @@ public partial class MainWindow
 
     private void ToggleFocus()
     {
-        if (fullScreen != null) { ExitFocus(); return; }
+        if (editorExpanded) { ExitFocus(); return; }
         if (inOverview || VM.View is "home" or "trash" || recordListPane == null || Body.Content != workspaceRoot ||
             CurrentNote() is not { DeletedAt: null, PurgedAt: null } note || note.Id != renderedId) return;
 
@@ -43,22 +45,16 @@ public partial class MainWindow
         }
 
         CloseGlobalSearch();
-        fullScreen = FullScreenWindow.Enter(this);
-        if (fullScreen == null) { Toast("暂时无法进入全屏"); return; }
         SetFocusLayout(true);
-        sharedEditor?.Browser.Focus();
+        if (!credential) sharedEditor!.Browser.Focus();
     }
 
-    private void ExitFocus()
-    {
-        if (fullScreen is not { } previous) return;
-        fullScreen = null;
-        SetFocusLayout(false);
-        previous.Restore();
-    }
+    private void ExitFocus() => SetFocusLayout(false);
 
     private void SetFocusLayout(bool enabled)
     {
+        if (editorExpanded == enabled) return;
+        editorExpanded = enabled;
         UpdateWorkspaceChrome();
         sharedEditor?.SetFocusMode(enabled);
     }
@@ -73,7 +69,7 @@ public partial class MainWindow
 
     private void ShowFocusMenu()
     {
-        if (fullScreen == null || sharedEditor == null || CurrentNote() is not { } note || recordContext != note.Id) return;
+        if (!editorExpanded || sharedEditor == null || CurrentNote() is not { } note || recordContext != note.Id) return;
         var menu = NoteMenu(note.Id);
         var notebook = new MenuItem { Header = "记事本" };
         notebook.Items.Add(MenuItem("返回卡片网格", ReturnToOverview));

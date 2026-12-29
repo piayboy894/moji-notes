@@ -38,7 +38,7 @@ public partial class MainWindow
 
     private void UpdateWorkspaceChrome()
     {
-        var normal = fullScreen == null;
+        var normal = !editorExpanded;
         var detail = IsDetail;
         var sidebar = ShowSidebar || restoreCompactSidebar;
         var records = !recordsHidden || selectingRecords;
