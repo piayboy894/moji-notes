@@ -10,6 +10,16 @@ def toolbar_action(label):
 def capture(name):
     REPORT.parent.mkdir(parents=True,exist_ok=True)
     (REPORT.parent/(name+'.png')).write_bytes(subprocess.check_output(['adb','exec-out','screencap','-p']))
+def wait_prompt_versions(*bodies):
+    # The Android WebView accessibility dump can omit dynamically added
+    # editors. Check the individual persisted sections of this text-only
+    # fixture so pasting into the wrong version cannot pass by total count.
+    def matches(note):
+        content=note.get('content','')
+        if '副本' not in content:return False
+        sections=re.findall(r'<section data-moji-version="true"[^>]*>(.*?)</section>',content,re.S)
+        return tuple(re.sub(r'<[^>]*>','',body) for body in sections)==bodies
+    return wait_saved_document(matches)
 def select_picker_file(name):
     # Recents is an index, not a directory listing. Browse the actual shared
     # Pictures directory so the test does not depend on gallery indexing.
@@ -106,14 +116,15 @@ try:
     tap(wait_node(text='更多操作：版本 1'))
     capture('06-prompt-menu')
     tap(wait_node(contains='创建副本'))
-    wait_saved_document(lambda n: '副本' in n.get('content','') and n['content'].count('PromptClip') == 2)
+    wait_prompt_versions('PromptClip','PromptClip')
     capture('06-prompt-duplicate')
     tap(wait_node(text='复制版本：版本 1'))
     capture('07-prompt-copy')
     tap(wait_node(text='添加版本'))
-    wait_node(text='更多操作：版本 3')
+    wait_prompt_versions('PromptClip','PromptClip','')
     adb('shell','input','keycombination','113','50')
-    wait_saved_document(lambda n: n.get('content','').count('PromptClip') == 3)
+    wait_prompt_versions('PromptClip','PromptClip','PromptClip')
+    capture('08-prompt-pasted')
     checks.append('signed Android WebView duplicates a prompt and pastes the copied original into a separate blank version')
     REPORT.write_text(json.dumps({'success':True,'framework':'Compose / Android WebView / Tiptap 3.34.0','checks':checks},indent=2))
 except Exception as error:
