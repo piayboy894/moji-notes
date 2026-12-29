@@ -240,12 +240,9 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
   }
   :is(.tiptap-dropdown-menu, .tiptap-popover)[data-side][data-state="closed"] {
     pointer-events: none;
-    animation: moji-menu-out 75ms ease-in forwards;
+    animation: none;
   }
   @keyframes moji-menu-in {
     from { opacity: .35; translate: var(--menu-offset); }
-  }
-  @keyframes moji-menu-out {
-    to { opacity: 0; }
   }
 }

@@ -40,6 +40,16 @@ internal static partial class NativeSmoke
             if(vm.SelectedId!=id || !editor.IsVisible || FindNamed<ListBox>(window,"RecordList")!.Items.Count!=0)
                 throw new Exception("Filtering the list must keep the current document open even with zero hits");
             recordSearch.Clear();
+            // Compact monitors start in document-first mode. Establish an expanded
+            // baseline and verify both directions of the toggle on those screens.
+            if (!window.NotebookSidebar.IsVisible)
+            {
+                var compactWidth = editor.ActualWidth;
+                window.ToggleSidebar.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Render();
+                if (!window.NotebookSidebar.IsVisible || editor.ActualWidth >= compactWidth || vm.SelectedId != id)
+                    throw new Exception("Narrow window cannot open the sidebar alongside the current document");
+            }
             foreach(var name in new[]{"ToggleSidebar","ToggleRecords"})
             {
                 var toggle=FindNamed<Button>(window,name)!;
@@ -49,7 +59,7 @@ internal static partial class NativeSmoke
                 var aligned = FindNamed<TextBox>(window, "RecordTitle")!.TranslatePoint(new Point(), window).X;
                 if(Math.Abs(aligned - editor.TranslatePoint(new Point(28, 0), window).X) > 2)
                     throw new Exception("Collapsing a pane must not indent the title relative to the document");
-                if(editor.ActualWidth<=width||vm.SelectedId!=id) throw new Exception("Pane collapse lost the active document or did not free space");
+                if(editor.ActualWidth<=width||vm.SelectedId!=id) throw new Exception($"{name} lost the active document or did not free space ({width} to {editor.ActualWidth})");
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Render();
                 if(Math.Abs(width-editor.ActualWidth)>1) throw new Exception("Pane did not restore its original width");

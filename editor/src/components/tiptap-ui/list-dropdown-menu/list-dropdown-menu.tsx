@@ -79,7 +79,9 @@ export function ListDropdownMenu({
   }
 
   return (
-    <DropdownMenu open={isOpen} onOpenChange={handleOnOpenChange}>
+    // Tiptap restores editor focus on the next frame. Like the heading menu,
+    // ignore that late focus event if the user has already reopened the list.
+    <DropdownMenu modal open={isOpen} onOpenChange={handleOnOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
