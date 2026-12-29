@@ -15,7 +15,7 @@ internal static partial class UpdateDiscovery
         $"https://github.com/{Repository}/releases/download/update-channel/windows.json"
     ];
 
-    internal static async Task<UpdatePackage?> Check(HttpClient http, Version current, string arch, CancellationToken cancellation)
+    internal static async Task<UpdatePackage?> Latest(HttpClient http, string arch, CancellationToken cancellation)
     {
         if (arch is not ("x64" or "arm64")) throw new ArgumentException("Unsupported architecture", nameof(arch));
         var failures = new List<Exception>();
@@ -26,7 +26,7 @@ internal static partial class UpdateDiscovery
             catch (Exception e) when (!cancellation.IsCancellationRequested) { return (Package: (UpdatePackage?)null, Error: e); }
         }));
         var valid = results.Where(r => r.Error is null).Select(r => r.Package!).OrderByDescending(p => p.Version).ToList();
-        if (valid.Count > 0) return valid[0].Version > current ? valid[0] : null;
+        if (valid.Count > 0) return valid[0];
         failures.AddRange(results.Select(r => r.Error!));
         // Compatibility fallback for feeds that are unavailable or not yet
         // published. A check has bounded timeouts; package downloads keep theirs.
@@ -36,12 +36,12 @@ internal static partial class UpdateDiscovery
             var releases = document.RootElement.EnumerateArray()
                 .Where(r => !r.GetProperty("draft").GetBoolean() && !r.GetProperty("prerelease").GetBoolean())
                 .Select(r => (Release: r, Version: ParseVersion(r.GetProperty("tag_name").GetString()?.TrimStart('v'))))
-                .Where(r => r.Version is not null && r.Version > current).OrderByDescending(r => r.Version);
+                .Where(r => r.Version is not null).OrderByDescending(r => r.Version);
             foreach (var (release, version) in releases) {
                 var assets = release.GetProperty("assets").EnumerateArray().Select(a => new UpdateAsset(a.GetProperty("id").GetInt64(), a.GetProperty("name").GetString()!, a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64())).ToList();
                 var asset = assets.FirstOrDefault(a => a.Name == $"Moji-Notes-{version!.ToString(3)}-win-{arch}.exe");
                 var hashes = assets.FirstOrDefault(a => a.Name == "SHA256SUMS.json");
-                if (asset is null || hashes is null) continue;
+                if (asset is null || hashes is null || asset.Size <= 0 || hashes.Size <= 0) continue;
                 ValidateAsset(asset.BrowserDownloadUrl, $"v{version}", asset.Name); ValidateAsset(hashes.BrowserDownloadUrl, $"v{version}", hashes.Name);
                 return new(version!, asset, hashes, ReleaseUrl(version!));
             }

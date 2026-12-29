@@ -51,7 +51,7 @@ internal static partial class NativeSmoke
                     // travel with its left edge, with no prepainted editor below.
                     var pixels=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(pixels,bitmap.PixelWidth*4,0);
                     void Pixel(int x,Color expected){var at=((bitmap.PixelHeight-16)*bitmap.PixelWidth+x)*4;if(Math.Abs(pixels[at]-expected.B)>4||Math.Abs(pixels[at+1]-expected.G)>4||Math.Abs(pixels[at+2]-expected.R)>4||pixels[at+3]!=255)throw new Exception($"Entry background is not opaque at {progress}: {x}");}
-                    if(progress>=.45&&progress<.9)Pixel((int)scene.EditorLeft-8,((SolidColorBrush)window.FindResource("Side")).Color);
+                    if(progress>=.45&&progress<.76)Pixel((int)scene.EditorLeft-8,((SolidColorBrush)window.FindResource("Bg")).Color);
                     if(progress>=.2)Pixel(Math.Min(bitmap.PixelWidth-1,(int)scene.EditorLeft+8),((SolidColorBrush)window.FindResource("Panel")).Color);
                     frames++;
                 }
@@ -67,7 +67,7 @@ internal static partial class NativeSmoke
         var finalNative=NativeBody();Match(finalPixels!,finalNative,270,finalNative.PixelHeight,"settled left list");
         Match(finalPixels!,finalNative,finalNative.PixelWidth,155,"settled native header");
         if(activeRow.Note.Id!=late.Note.Id||activeBounds==null||activeBounds.Value.Top<-.5||activeBounds.Value.Bottom>viewport.ViewportHeight+.5||detailContainers>60||!ReferenceEquals(stableBrowser,editor.Browser)||window.RecordEntryActive||!stages.SetEquals(new[]{"cards","editor"})||window.LastRecordEntrySnapshotCount>70)throw new Exception($"Late record entry lost its card, browser or motion lifecycle: visible={activeBounds}, viewport={viewport.ViewportHeight}, containers={detailContainers}, stages={string.Join(",",stages)}, snapshots={window.LastRecordEntrySnapshotCount}");
-        Capture(window,Path.Combine(output,"late-record-visible.png"));checks.Add("six intermediate frames verify an opaque editor pane and separator moving together without a stationary panel or overlapping old/new list text; a late record is fully visible and the same browser is retained with bounded temporary snapshots");
+        Capture(window,Path.Combine(output,"late-record-visible.png"));checks.Add("six intermediate frames verify the editor moving over the shared backdrop without a stationary panel or overlapping old/new list text; a late record is fully visible and the same browser is retained with bounded temporary snapshots");
         window.RecordEntryStage=null;window.RecordEntryPrepared=null;window.ReturnToOverview();await Render();window.RecordMotionOverride=false;var snapshots=window.LastRecordEntrySnapshotCount;window.OpenOverviewRecord(late.Note.Id);await window.RecordEntryCompletion;await window.ReadyEditor();
         if(window.RecordEntryActive||window.LastRecordEntrySnapshotCount!=snapshots)throw new Exception("Reduced motion must reveal the record without capturing animation frames");
         window.ReturnToOverview();await Render();window.RecordMotionOverride=true;window.OpenOverviewRecord(late.Note.Id);window.ReturnToOverview();await window.RecordEntryCompletion;

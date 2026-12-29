@@ -166,27 +166,26 @@ test('rename one or several versions, reopen, navigate and cancel an edit', asyn
   await expect(page.getByRole('textbox', { name: '笔记正文' }).nth(1)).toBeFocused()
 })
 
-test('narrow toolbars page through every control and restore full width on resize', async ({ page }) => {
+test('narrow toolbars keep navigation in view and move less frequent tools into more formats', async ({ page }) => {
   await load(page, '正文', true)
   await page.setViewportSize({ width: 320, height: 360 })
-  const next = page.getByRole('button', { name: '显示右侧工具' })
-  const prev = page.getByRole('button', { name: '显示左侧工具' })
-  const nav = page.getByRole('button', { name: '版本导航' })
-  await expect(prev).toBeDisabled()
-  const viewport = page.locator('.moji-toolbar-viewport')
-  const steps = await viewport.evaluate(el => Math.ceil((el.scrollWidth - el.clientWidth) / (el.clientWidth - 40)))
-  for (let i = 0; i < steps; ++i) await next.click()
-  await expect(next).toBeDisabled()
-  await expect(nav).toBeInViewport({ ratio: 1 })
-  await nav.click()
+  const bar = page.getByRole('toolbar', { name: '格式工具栏' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(bar.getByRole('button', { name: '斜体' })).toHaveCount(0)
+  for (const label of ['标题', '加粗', '列表', '引用', '插入图片', '版本导航', '更多格式', '撤销']) {
+    await expect(button(label)).toBeInViewport({ ratio: 1 })
+  }
+  expect(await bar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await button('版本导航').click()
   await page.getByRole('navigation').getByRole('button', { name: '版本 1' }).click()
-  const backSteps = await viewport.evaluate(el => Math.ceil(el.scrollLeft / (el.clientWidth - 40)))
-  for (let i = 0; i < backSteps; ++i) await prev.click()
-  await expect(prev).toBeDisabled()
-  await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeInViewport({ ratio: 1 })
+  const body = page.getByRole('textbox', { name: '笔记正文' })
+  await body.press('Control+a')
+  await button('更多格式').click()
+  await button('斜体').click()
+  await expect(body.locator('em')).toHaveText('正文')
   await page.setViewportSize({ width: 1200, height: 640 })
-  await expect(next).toHaveCount(0)
-  await expect(nav).toBeInViewport({ ratio: 1 })
+  await expect(bar.getByRole('button', { name: '斜体' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('版本导航')).toBeInViewport({ ratio: 1 })
 })
 
 test('delete named and unnamed versions, including the first page, and reopen only the surviving pages', async ({ page }) => {

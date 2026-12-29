@@ -5,7 +5,6 @@ import { parseShortcutKeys } from "@/lib/tiptap-utils"
 
 // --- Tiptap UI ---
 import type {
-  Level,
   UseHeadingConfig,
 } from "@/components/tiptap-ui/heading-button"
 import {
@@ -37,7 +36,7 @@ export function HeadingShortcutBadge({
   level,
   shortcutKeys = HEADING_SHORTCUT_KEYS[level],
 }: {
-  level: Level
+  level: UseHeadingConfig["level"]
   shortcutKeys?: string
 }) {
   return <Badge>{parseShortcutKeys({ shortcutKeys })}</Badge>

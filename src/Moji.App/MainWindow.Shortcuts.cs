@@ -1,7 +1,9 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Moji.Core;
+
 namespace Moji.App;
 public partial class MainWindow
 {
@@ -13,25 +15,92 @@ public partial class MainWindow
         var mods = Keyboard.Modifiers;
         return (mods.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (mods.HasFlag(ModifierKeys.Alt) ? "Alt+" : "") + (mods.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + name;
     }
-    private void RenderShortcuts(StackPanel panel, Action refresh)
+
+    private void RenderShortcuts(StackPanel panel, Window owner)
     {
-        panel.Children.Add(Ui.Text("快捷键", 22, null, true));
+        var buttons = new Dictionary<string, Button>();
+        var reset = Ui.Small("恢复默认", () => { });
+        reset.Click += (_, _) =>
+        {
+            if (!Confirm("恢复所有默认快捷键？", "你设置的快捷键将被替换。", "恢复默认", true)) return;
+            VM.Change(w => w with { Preferences = w.Preferences with { Shortcuts = [] } }, "edit");
+            Refresh();
+        };
+        void Refresh()
+        {
+            var preferences = VM.State!.Preferences;
+            foreach (var action in Shortcuts.Actions)
+            {
+                var binding = Shortcuts.Binding(preferences, action.Id);
+                var button = buttons[action.Id];
+                button.Content = binding.Length == 0 ? "未设置" : binding;
+                AutomationProperties.SetName(button, $"{action.Label}，{button.Content}");
+            }
+            reset.IsEnabled = Shortcuts.Actions.Any(a => Shortcuts.Binding(preferences, a.Id) != a.Default);
+        }
+
+        var title = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        DockPanel.SetDock(reset, Dock.Right);
+        title.Children.Add(reset);
+        title.Children.Add(Ui.Text("快捷键", 22, null, true));
+        panel.Children.Add(title);
         foreach (var action in Shortcuts.Actions)
         {
-            var row = new DockPanel { Margin = new Thickness(0,18,0,0) };
-            var current = Shortcuts.Binding(VM.State!.Preferences, action.Id);
-            var button = Ui.Button(current.Length == 0 ? "未设置" : current, () => EditShortcut(action.Id, action.Label, refresh));
-            button.MinWidth = 160; DockPanel.SetDock(button, Dock.Right); row.Children.Add(button); row.Children.Add(Ui.Text(action.Label, 12)); panel.Children.Add(row);
+            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            var button = Ui.Button("", () => EditShortcut(owner, action.Id, action.Label, action.Default, Refresh));
+            button.MinWidth = 152;
+            button.Padding = new Thickness(12, 8, 12, 8);
+            buttons[action.Id] = button;
+            DockPanel.SetDock(button, Dock.Right);
+            row.Children.Add(button);
+            row.Children.Add(Ui.Text(action.Label, 14));
+            panel.Children.Add(row);
         }
-        panel.Children.Add(Ui.Spaced(Ui.Button("恢复默认", () => { VM.Change(w => w with { Preferences = w.Preferences with { Shortcuts = [] } }, "edit"); refresh(); }), new Thickness(0,25,0,0)));
+        Refresh();
     }
-    private void EditShortcut(string action, string label, Action refresh)
+
+    private void EditShortcut(Window owner, string action, string label, string defaultBinding, Action refresh)
     {
-        var binding = Shortcuts.Binding(VM.State!.Preferences, action); var field = Ui.Input(binding); field.IsReadOnly = true;
-        var status = Ui.Text("", 11); var panel = Ui.Stack(Ui.Field("按下新的组合键", field), status); panel.Margin = new Thickness(25);
-        Window? dialog = null; var save = Ui.Button("保存", () => { VM.Change(w => w with { Preferences = w.Preferences with { Shortcuts = new(w.Preferences.Shortcuts) { [action] = binding } } }, "edit"); dialog!.Close(); refresh(); }, true);
-        field.PreviewKeyDown += (_, e) => { e.Handled = true; var chord = KeyChord(e); if (chord.Length == 0) return; binding = chord; field.Text = chord; var error = Shortcuts.Error(VM.State!.Preferences, action, chord); status.Text = error ?? ""; save.IsEnabled = error == null; };
-        panel.Children.Add(Ui.Row(Ui.Button("清除", () => { binding = ""; field.Text = ""; status.Text = ""; save.IsEnabled = true; }), Ui.Spaced(save, new Thickness(12,15,0,0))));
-        dialog = Ui.Dialog(this, label, panel,450); dialog.Loaded += (_,_) => field.Focus(); dialog.ShowDialog();
+        var current = Shortcuts.Binding(VM.State!.Preferences, action);
+        var field = Ui.Input(current, "按下新的组合键");
+        field.IsReadOnly = true;
+        AutomationProperties.SetName(field, "新的组合键");
+        var status = Ui.Text("", 12, "Sub");
+        var panel = Ui.Stack(Ui.Text(label, 18, null, true),
+            Ui.Spaced(field, new Thickness(0, 16, 0, 8)), status);
+        panel.Margin = new Thickness(24);
+        var dialog = Ui.Dialog(owner, "编辑快捷键", panel, 480);
+        var save = Ui.Button("保存", () =>
+        {
+            var binding = field.Text;
+            if (Shortcuts.Error(VM.State!.Preferences, action, binding) != null) return;
+            VM.Change(w => w with { Preferences = w.Preferences with { Shortcuts = new(w.Preferences.Shortcuts) { [action] = binding } } }, "edit");
+            refresh();
+            dialog.DialogResult = true;
+        }, true);
+        void Preview(string chord, string? error = null)
+        {
+            field.Text = chord;
+            error ??= Shortcuts.Error(VM.State!.Preferences, action, chord);
+            status.Text = error ?? (chord == current ? "按下 Ctrl 或 Alt 组合键，或使用 F1–F12。" : chord == "" ? "保存后将停用此快捷键。" : "按 Enter 保存，Esc 取消。");
+            status.SetResourceReference(TextBlock.ForegroundProperty, error == null ? "Sub" : "Danger");
+            save.IsEnabled = error == null && chord != current;
+        }
+        field.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Tab or Key.Enter or Key.Escape) return;
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) return;
+            var chord = KeyChord(e);
+            if (chord.Length == 0) Preview("", "请使用 Ctrl 或 Alt 组合键，或 F1–F12。");
+            else Preview(chord);
+        };
+        var clear = Ui.Small("清除", () => { Preview(""); field.Focus(); });
+        var reset = Ui.Small("恢复默认", () => { Preview(defaultBinding); field.Focus(); });
+        panel.Children.Add(DialogActions(dialog, save, leading: Ui.Row(clear, Ui.Spaced(reset, new Thickness(8, 0, 0, 0)))));
+        Preview(current);
+        dialog.Loaded += (_, _) => field.Focus();
+        dialog.ShowDialog();
     }
 }

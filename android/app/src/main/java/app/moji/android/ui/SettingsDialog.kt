@@ -49,13 +49,19 @@ import kotlinx.coroutines.launch
                 DataOption("导入与恢复", "支持 Markdown、TXT 与墨记存档。", MojiIcons.FileUpload, true, import)
             }
             else -> {
-                SectionTitle("墨记  M O J I", "Android ${BuildConfig.VERSION_NAME}")
-                Text(s.update?.let { "发现新版本 ${it.version}" } ?: "软件更新", style = MaterialTheme.typography.titleMedium)
+                SectionTitle("关于墨记", "当前版本  v${BuildConfig.VERSION_NAME}  ·  Android")
+                val statusText = when {
+                    s.updateChecking -> "正在检查更新…"
+                    s.updateError != null -> s.updateError
+                    s.downloadedApk != null -> "更新已下载并通过校验"
+                    else -> s.updateCheck?.status ?: "软件更新"
+                }
+                Text(statusText, style = MaterialTheme.typography.titleMedium)
                 s.updateProgress?.let { progress -> LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()); Text("正在下载 ${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !s.updateChecking) { Text(if (s.updateChecking) "正在检查…" else "检查更新") }
-                    if (s.downloadedApk != null) Button(onClick = activity::installUpdate) { Text("安装更新") }
-                    else if (s.update != null) Button(onClick = { vm.downloadUpdate() }, enabled = s.updateProgress == null) { Text("下载更新") }
+                    OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !s.updateChecking && s.updateProgress == null) { Text("检查更新") }
+                    if (s.downloadedApk != null && !s.updateChecking) Button(onClick = activity::installUpdate) { Text("安装更新") }
+                    else if (s.updateCheck?.available != null && !s.updateChecking) Button(onClick = { vm.downloadUpdate() }, enabled = s.updateProgress == null) { Text("下载更新") }
                 }
                 TextButton(onClick = { activity.openUrl("https://github.com/piayboy894/moji-notes/releases") }) { Icon(MojiIcons.OpenInNew, null, Modifier.size(17.dp)); Spacer(Modifier.width(7.dp)); Text("GitHub 项目与下载") }
             }

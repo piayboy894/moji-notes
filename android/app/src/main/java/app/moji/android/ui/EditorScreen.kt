@@ -43,11 +43,16 @@ import kotlinx.coroutines.delay
     val credentialFocus=remember { androidx.compose.ui.focus.FocusRequester() }
     val titleEpoch=vm.workspaceEpoch
     fun focusContent(){if(vm.workspaceEpoch!=titleEpoch||vm.state.value.selectedId!=note.id)return;if(book.mode==NoteMode.Password)credentialFocus.requestFocus() else activity.editorSession.command("focus")}
+    @Composable fun NoteTitle(titleModifier: Modifier) {
+        key(note.id,titleEpoch) { BasicTextField(note.title,{text->if(vm.workspaceEpoch==titleEpoch)vm.edit(note.id){it.copy(title=text.replace("\n"," ").replace("\r"," "))}},titleModifier.testTag("note-title").onFocusChanged{if(it.isFocused)activity.editorSession.clearSelectionAvailability()}.onPreviewKeyEvent { e -> if(e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.Tab)&&!e.isShiftPressed&&!e.isCtrlPressed&&!e.isAltPressed){focusContent();true}else false },singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onNext={focusContent()}),textStyle=MaterialTheme.typography.titleLarge.copy(color=MaterialTheme.colorScheme.onSurface),cursorBrush=SolidColor(MaterialTheme.colorScheme.primary),readOnly=note.deletedAt!=null||(book.mode==NoteMode.Password&&!editing)) }
+    }
     Column(modifier.fillMaxSize().onFocusChanged{if(it.hasFocus)vm.recordKeyboardScope=false}.focusGroup().background(MaterialTheme.colorScheme.surface)){
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=if(showBack) 2.dp else 10.dp),verticalAlignment=Alignment.CenterVertically){
             if(openNavigation != null) Tool(MojiIcons.Menu, "打开导航", action = openNavigation)
             if(showBack)Tool(MojiIcons.ArrowBack,"返回记录",action=back)
-            if(!showBack)TextButton(onClick=vm::clearSelection,modifier=Modifier.weight(1f).testTag("back-to-overview")){Icon(MojiIcons.ArrowBack,"返回卡片网格",Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(book.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=color(book.color))}else Text(book.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelSmall,color=color(book.color))
+            if (showBack) Text(book.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else NoteTitle(Modifier.weight(1f).padding(start = 11.dp, end = 4.dp))
             if(note.deletedAt==null){
                 if(book.mode==NoteMode.Password)Button(onClick={vm.editCredential(!editing)},modifier=Modifier.testTag("edit-credential"),contentPadding=PaddingValues(14.dp,8.dp)){Text(if(editing)"完成" else "编辑密码")}
                 Tool(if(note.favorite)MojiIcons.Star else MojiIcons.StarOutline,"收藏记录"){vm.edit(note.id){it.copy(favorite=!it.favorite)}}
@@ -64,7 +69,7 @@ import kotlinx.coroutines.delay
                 }else DropdownMenuItem(text={Text("永久删除")},onClick={purge=true;more=false})
             }}
         }
-        key(note.id,titleEpoch) { BasicTextField(note.title,{text->if(vm.workspaceEpoch==titleEpoch)vm.edit(note.id){it.copy(title=text.replace("\n"," ").replace("\r"," "))}},Modifier.fillMaxWidth().padding(23.dp,18.dp).testTag("note-title").onFocusChanged{if(it.isFocused)activity.editorSession.clearSelectionAvailability()}.onPreviewKeyEvent { e -> if(e.type==KeyEventType.KeyDown && (e.key==Key.Enter||e.key==Key.Tab)&&!e.isShiftPressed&&!e.isCtrlPressed&&!e.isAltPressed){focusContent();true}else false },singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onNext={focusContent()}),textStyle=MaterialTheme.typography.titleLarge.copy(color=MaterialTheme.colorScheme.onSurface),cursorBrush=SolidColor(MaterialTheme.colorScheme.primary),readOnly=note.deletedAt!=null||(book.mode==NoteMode.Password&&!editing)) }
+        if (showBack) NoteTitle(Modifier.fillMaxWidth().padding(horizontal = 23.dp, vertical = 8.dp))
         if(note.deletedAt!=null)Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){Button(onClick={vm.restore(setOf(note.id))}){Text("恢复记录")};TextButton(onClick={purge=true}){Text("永久删除")}}
         else if(book.mode==NoteMode.Password)CredentialEditor(vm,note,activity,editing,credentialFocus,Modifier.weight(1f))
         else RichNoteEditor(note,book.mode,vm,Modifier.weight(1f))

@@ -9,13 +9,15 @@ namespace Moji.App;
 // animation frame; only visible cards get WPF containers and document previews.
 public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
 {
-    private const double CellWidth = 272, CellHeight = 204;
+    private const double MinCellWidth = 256, CellHeight = 172;
     private Size viewport, extent;
     private double offset;
     private int columns = 1;
+    private int? reflowAnchor;
     protected override void OnItemsChanged(object sender, ItemsChangedEventArgs args)
     {
         base.OnItemsChanged(sender,args);
+        reflowAnchor = null;
         if(args.Action==System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
         { if(InternalChildren.Count>0)RemoveInternalChildRange(0,InternalChildren.Count); }
         else if(args.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Remove or System.Collections.Specialized.NotifyCollectionChangedAction.Replace or System.Collections.Specialized.NotifyCollectionChangedAction.Move)
@@ -28,9 +30,16 @@ public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
     protected override Size MeasureOverride(Size available)
     {
         var owner = ItemsControl.GetItemsOwner(this); if (owner == null) return available;
-        viewport = new(double.IsInfinity(available.Width) ? ScrollOwner?.ViewportWidth ?? CellWidth : available.Width, double.IsInfinity(available.Height) ? (ScrollOwner?.ActualHeight is > 0 ? ScrollOwner.ActualHeight : 600) : available.Height);
-        if (!double.IsFinite(viewport.Width) || viewport.Width <= 0) viewport = new(CellWidth, viewport.Height);
-        columns = Math.Max(1, (int)(viewport.Width / CellWidth));
+        viewport = new(double.IsInfinity(available.Width) ? ScrollOwner?.ViewportWidth ?? MinCellWidth : available.Width, double.IsInfinity(available.Height) ? (ScrollOwner?.ActualHeight is > 0 ? ScrollOwner.ActualHeight : 600) : available.Height);
+        if (!double.IsFinite(viewport.Width) || viewport.Width <= 0) viewport = new(MinCellWidth, viewport.Height);
+        var nextColumns = Math.Max(1, (int)(viewport.Width / MinCellWidth));
+        if (columns != nextColumns)
+        {
+            // Repeated sidebar toggles should leave the same card in the top row.
+            reflowAnchor ??= (int)(offset / CellHeight) * columns;
+            columns = nextColumns;
+            offset = reflowAnchor.Value / columns * CellHeight + offset % CellHeight;
+        }
         extent = new(viewport.Width, Math.Ceiling((double)owner.Items.Count / columns) * CellHeight);
         offset = Math.Clamp(offset, 0, Math.Max(0, extent.Height - viewport.Height)); ScrollOwner?.InvalidateScrollInfo();
         var first = Math.Max(0, ((int)(offset / CellHeight) - 1) * columns);
@@ -44,7 +53,7 @@ public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
             {
                 var child = (UIElement)generator.GenerateNext(out var created);
                 if (created) { InsertInternalChild(childIndex, child); generator.PrepareItemContainer(child); }
-                child.Measure(new Size(Math.Min(CellWidth, viewport.Width), CellHeight));
+                child.Measure(new Size(viewport.Width / columns, CellHeight));
             }
         }
         for (var i = InternalChildren.Count - 1; i >= 0; i--)
@@ -56,10 +65,11 @@ public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
     }
     protected override Size ArrangeOverride(Size finalSize)
     {
+        var width = finalSize.Width / columns;
         for (var i = 0; i < InternalChildren.Count; i++)
         {
             var item = ItemContainerGenerator.IndexFromGeneratorPosition(new(i, 0));
-            InternalChildren[i].Arrange(new Rect((item % columns) * CellWidth, (item / columns) * CellHeight - offset, Math.Min(CellWidth, finalSize.Width), CellHeight));
+            InternalChildren[i].Arrange(new Rect((item % columns) * width, (item / columns) * CellHeight - offset, width, CellHeight));
         }
         return finalSize;
     }
@@ -73,7 +83,15 @@ public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
     public double ViewportHeight => viewport.Height;
     public double HorizontalOffset => 0;
     public double VerticalOffset => offset;
-    public void SetVerticalOffset(double value) { var next = Math.Clamp(value, 0, Math.Max(0, extent.Height - viewport.Height)); if (Math.Abs(next - offset) < .1) return; offset = next; InvalidateMeasure(); ScrollOwner?.InvalidateScrollInfo(); }
+    public void SetVerticalOffset(double value)
+    {
+        var next = Math.Clamp(value, 0, Math.Max(0, extent.Height - viewport.Height));
+        if (Math.Abs(next - offset) < .1) return;
+        reflowAnchor = null;
+        offset = next;
+        InvalidateMeasure();
+        ScrollOwner?.InvalidateScrollInfo();
+    }
     public void SetHorizontalOffset(double value) { }
     public void LineUp() => SetVerticalOffset(offset - 32);
     public void LineDown() => SetVerticalOffset(offset + 32);
@@ -82,5 +100,15 @@ public sealed class VirtualizingCardPanel : VirtualizingPanel, IScrollInfo
     public void PageUp() => SetVerticalOffset(offset - viewport.Height);
     public void PageDown() => SetVerticalOffset(offset + viewport.Height);
     public void LineLeft() { } public void LineRight() { } public void MouseWheelLeft() { } public void MouseWheelRight() { } public void PageLeft() { } public void PageRight() { }
-    public Rect MakeVisible(Visual visual, Rect rectangle) => rectangle;
+    public Rect MakeVisible(Visual visual, Rect rectangle)
+    {
+        if (rectangle.IsEmpty || !IsAncestorOf(visual)) return Rect.Empty;
+        var bounds = visual.TransformToAncestor(this).TransformBounds(rectangle);
+        var before = offset;
+        if (bounds.Top < 0) SetVerticalOffset(offset + bounds.Top);
+        else if (bounds.Bottom > viewport.Height) SetVerticalOffset(offset + bounds.Bottom - viewport.Height);
+        bounds.Offset(0, before - offset);
+        bounds.Intersect(new Rect(viewport));
+        return bounds;
+    }
 }

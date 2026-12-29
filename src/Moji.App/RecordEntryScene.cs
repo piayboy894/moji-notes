@@ -16,9 +16,9 @@ internal sealed class RecordEntryScene(BitmapSource overview, Rect overviewBound
     internal double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     private static double Clamp(double x) => Math.Clamp(x, 0, 1);
     private static double Ease(double x) { x = Clamp(x); return 1 - Math.Pow(1-x, 3); }
-    internal double EditorLeft => ActualWidth + (editorBounds.Left-ActualWidth)*Ease((Progress-.12)/.88);
-    internal double OldOpacity => 1-Clamp(Progress/.28);
-    internal double ListOpacity => Clamp((Progress-.76)/.24);
+    internal double EditorLeft => ActualWidth + (editorBounds.Left-ActualWidth)*Ease((Progress-.06)/.94);
+    internal double OldOpacity => 1-Clamp(Progress/.36);
+    internal double ListOpacity => Ease((Progress-.44)/.56);
     internal Rect? MovingCardBounds => sourceBounds is {} from && targetBounds is {} to
         ? new Rect(from.X+(to.X-from.X)*Ease(Progress/.76), from.Y+(to.Y-from.Y)*Ease(Progress/.76),
             from.Width+(to.Width-from.Width)*Ease(Progress/.76), from.Height+(to.Height-from.Height)*Ease(Progress/.76)) : null;
@@ -44,12 +44,12 @@ internal sealed class RecordEntryScene(BitmapSource overview, Rect overviewBound
         dc.DrawRectangle(background, null, new Rect(RenderSize));
         var seam = EditorLeft;
         // Every card stays behind the same moving boundary. The ready pane,
-        // including its solid background and separator, enters as one object.
+        // including its solid background, enters as one object.
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, Math.Max(0,seam), ActualHeight)));
         if (OldOpacity > 0)
         {
             dc.PushOpacity(OldOpacity);
-            dc.PushTransform(new TranslateTransform(-48*Ease(Progress/.28), 0));
+            dc.PushTransform(new TranslateTransform(-16*Ease(Progress/.36), 0));
             DrawWithoutCard(dc, overview, overviewBounds, sourceBounds);
             dc.Pop(); dc.Pop();
         }
@@ -63,8 +63,8 @@ internal sealed class RecordEntryScene(BitmapSource overview, Rect overviewBound
         {
             // A single opaque card, with no old/new text overlay. Its final
             // typography is swapped only after its geometry has settled.
-            dc.DrawRectangle(Progress < .76 ? overviewBackground : background, null, card);
-            var radius = 11 - 2 * Ease(Progress/.76);
+            dc.DrawRoundedRectangle(overviewBackground, null, card, 13, 13);
+            var radius = 17 - 4 * Ease(Progress/.76);
             dc.PushClip(new RectangleGeometry(card, radius, radius));
             // Preserve glyph proportions while the card gets shorter. Crop the
             // old footer rather than vertically crushing all its text.
@@ -83,7 +83,6 @@ internal sealed class RecordEntryScene(BitmapSource overview, Rect overviewBound
         dc.Pop();
         var pane = new Rect(seam, editorBounds.Top, editorBounds.Width, editorBounds.Height);
         dc.DrawImage(editor, pane);
-        dc.DrawRectangle(divider, null, new Rect(seam, 0, 1, ActualHeight));
         dc.Pop();
     }
 

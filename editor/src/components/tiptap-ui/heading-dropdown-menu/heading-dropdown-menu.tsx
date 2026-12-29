@@ -58,7 +58,7 @@ export const HeadingDropdownMenu = React.forwardRef<
   ) => {
     const { editor } = useTiptapEditor(providedEditor)
     const [isOpen, setIsOpen] = React.useState(false)
-    const { isVisible, isActive, canToggle, Icon } = useHeadingDropdownMenu({
+    const { isVisible, isActive, canToggle, activeLevel } = useHeadingDropdownMenu({
       editor,
       levels,
       hideWhenUnavailable,
@@ -66,7 +66,7 @@ export const HeadingDropdownMenu = React.forwardRef<
 
     const handleOpenChange = React.useCallback(
       (open: boolean) => {
-        if (!editor || !canToggle) return
+        if (open && (!editor || !canToggle)) return
         setIsOpen(open)
         onOpenChange?.(open)
       },
@@ -88,27 +88,29 @@ export const HeadingDropdownMenu = React.forwardRef<
             tabIndex={-1}
             disabled={!canToggle}
             data-disabled={!canToggle}
+            className="moji-text-level"
             aria-label="标题"
             aria-pressed={isActive}
-            tooltip="标题"
+            tooltip="正文和标题"
             {...buttonProps}
             ref={ref}
           >
-            <Icon className="tiptap-button-icon" />
+            {activeLevel === undefined ? "样式" : activeLevel ? `标题 ${activeLevel}` : "正文"}
             <ChevronDownIcon className="tiptap-button-dropdown-small" />
           </Button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="start" portal={portal}>
+        <DropdownMenuContent className="moji-levels" align="start" sideOffset={7} collisionPadding={8} portal={portal}>
           <Card>
             <CardBody>
               <ButtonGroup>
-                {levels.map((level) => (
+                {[0 as const, ...levels].map((level) => (
                   <DropdownMenuItem key={`heading-${level}`} asChild>
                     <HeadingButton
+                      data-level={level}
                       editor={editor}
                       level={level}
-                      text={`标题 ${level}`}
+                      text={level === 0 ? "正文" : `标题 ${level}`}
                       showTooltip={false}
                     />
                   </DropdownMenuItem>

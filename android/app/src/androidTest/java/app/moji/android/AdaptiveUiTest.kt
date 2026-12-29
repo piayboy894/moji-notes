@@ -88,16 +88,16 @@ class AdaptiveUiTest {
         compose.waitUntil(30000){compose.activity.editorSession.isPreloaded}
         assertNull(compose.activity.vm.state.value.selectedId)
         assertEquals("null",js("window.MojiEditor.recordId??null"))
-        assertEquals("20",js("document.querySelectorAll('.tiptap-toolbar button').length"))
+        assertEquals("true",js("['标题','加粗','引用','插入图片','更多格式','撤销'].every(label => document.querySelector('.tiptap-toolbar button[aria-label='+label+']'))"))
         compose.activityRule.scenario.onActivity{a->a.vm.navigate(a.vm.state.value.workspace!!.liveBooks.first{it.mode==NoteMode.Text}.id);a.vm.addNote()}
         webReady()
-        assertEquals("20",js("document.querySelectorAll('.tiptap-toolbar button').length"))
+        assertEquals("true",js("['标题','加粗','引用','插入图片','更多格式','撤销'].every(label => document.querySelector('.tiptap-toolbar button[aria-label='+label+']'))"))
         assertEquals("false",js("document.querySelector('button[aria-label=加粗]').disabled"))
         assertEquals("false",js("document.activeElement===window.MojiEditor.editor.view.dom"))
         js("document.querySelector('button[aria-label=引用]').click()")
         compose.waitUntil(5000){js("Boolean(window.MojiEditor.editor.isActive('blockquote'))")=="true"}
         js("window.MojiEditor.deactivate()")
-        assertEquals("20",js("document.querySelectorAll('.tiptap-toolbar button').length"))
+        assertEquals("true",js("['标题','加粗','引用','插入图片','更多格式','撤销'].every(label => document.querySelector('.tiptap-toolbar button[aria-label='+label+']'))"))
         assertEquals("true",js("document.querySelector('button[aria-label=加粗]').disabled"))
         js("window.MojiEditor.activate()")
         assertEquals("false",js("document.querySelector('button[aria-label=加粗]').disabled"))

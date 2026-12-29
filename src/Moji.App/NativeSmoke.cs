@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -22,8 +23,8 @@ internal static partial class NativeSmoke
             var book=new Notebook{Name="编辑测试",Mode=NoteMode.Prompt,Color="#75876D"};vm.Change(w=>w with{Notebooks=[book]},"edit");window.Navigate(book.Id);await Render();window.AddNote();var editor=await window.ReadyEditor();
             editorReadyMilliseconds=startup.Elapsed.TotalMilliseconds;
             await Render();
-            if(await editor.Browser.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.tiptap-toolbar button').length")!="21"||await editor.Browser.CoreWebView2.ExecuteScriptAsync("Boolean(document.querySelector('button[aria-label=版本导航]'))")!="true"||await editor.Browser.CoreWebView2.ExecuteScriptAsync("document.querySelector('button[aria-label=加粗]').disabled")!="false")throw new Exception("Complete enabled toolbar must be present before body focus");
-            checks.Add("all prompt toolbar controls including version navigation appear before the first body focus; applicable commands are already enabled");
+            if(await editor.Browser.CoreWebView2.ExecuteScriptAsync("['标题','加粗','引用','插入图片','更多格式','撤销'].every(label => document.querySelector(`.tiptap-toolbar button[aria-label=${label}]`))")!="true"||await editor.Browser.CoreWebView2.ExecuteScriptAsync("Boolean(document.querySelector('button[aria-label=版本导航]'))")!="true"||await editor.Browser.CoreWebView2.ExecuteScriptAsync("document.querySelector('button[aria-label=加粗]').disabled")!="false")throw new Exception("Complete enabled toolbar must be present before body focus");
+            checks.Add("core formatting and overflow controls including version navigation appear before the first body focus; applicable commands are already enabled");
             if(Environment.GetEnvironmentVariable("MOJI_FORCE_WEBVIEW_BOOTSTRAP")=="1"){
                 if(!EditorFiles.HasBootstrapper||EditorFiles.HasFixedRuntime||EditorFiles.BootstrapperInvocations!=1)throw new Exception("Light package must execute the embedded bootstrapper once without a fixed runtime");
                 checks.Add("Microsoft-signed setup executes; standard package embeds no fixed WebView2 runtime");
@@ -31,7 +32,30 @@ internal static partial class NativeSmoke
             await Script(editor,"window.MojiEditor.editor.commands.insertContent('Hello 世界')");await Render();var id=vm.SelectedId;
             if(!EditorContent.IsDocument(vm.State!.Notes.First(n=>n.Id==id).Content)||!EditorContent.Plain(vm.State.Notes.First(n=>n.Id==id).Content).Contains("Hello 世界"))throw new Exception("WebView bridge did not save the actual editor document");
             checks.Add("bundled Tiptap editor loads inside WPF and saves through the native bridge");
-            var recordSearch=FindNamed<TextBox>(window,"RecordSearch")!;recordSearch.Text="Hello";recordSearch.Focus();await Render();var searchCaret=recordSearch.GetRectFromCharacterIndex(0);if(searchCaret.IsEmpty||searchCaret.Left<recordSearch.Padding.Left||searchCaret.Left>recordSearch.Padding.Left+6)throw new Exception("Search caret has duplicate left padding");CaptureElement((FrameworkElement)VisualTreeHelper.GetParent(recordSearch),Path.Combine(output,"search-caret-spacing.png"));recordSearch.Clear();editor=await window.ReadyEditor();checks.Add("search caret uses one padding inset beside its icon");
+            await CheckFocusMode(window, editor, output);
+            checks.Add("title and WebView F11 fill the monitor, preserve the live editor, and restore the original window on exit or navigation");
+            var recordSearch=FindNamed<TextBox>(window,"RecordSearch")!;
+            recordSearch.Text="a-unique-empty-filter";
+            await Render();
+            if(vm.SelectedId!=id || !editor.IsVisible || FindNamed<ListBox>(window,"RecordList")!.Items.Count!=0)
+                throw new Exception("Filtering the list must keep the current document open even with zero hits");
+            recordSearch.Clear();
+            foreach(var name in new[]{"ToggleSidebar","ToggleRecords"})
+            {
+                var toggle=FindNamed<Button>(window,name)!;
+                var width=editor.ActualWidth;
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Render();
+                var aligned = FindNamed<TextBox>(window, "RecordTitle")!.TranslatePoint(new Point(), window).X;
+                if(Math.Abs(aligned - editor.TranslatePoint(new Point(28, 0), window).X) > 2)
+                    throw new Exception("Collapsing a pane must not indent the title relative to the document");
+                if(editor.ActualWidth<=width||vm.SelectedId!=id) throw new Exception("Pane collapse lost the active document or did not free space");
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Render();
+                if(Math.Abs(width-editor.ActualWidth)>1) throw new Exception("Pane did not restore its original width");
+            }
+            checks.Add("empty filters and independent pane toggles keep the current document open");
+            recordSearch.Text="Hello";recordSearch.Focus();await Render();var searchCaret=recordSearch.GetRectFromCharacterIndex(0);if(searchCaret.IsEmpty||searchCaret.Left<recordSearch.Padding.Left||searchCaret.Left>recordSearch.Padding.Left+6)throw new Exception("Search caret has duplicate left padding");CaptureElement((FrameworkElement)VisualTreeHelper.GetParent(recordSearch),Path.Combine(output,"search-caret-spacing.png"));recordSearch.Clear();editor=await window.ReadyEditor();checks.Add("search caret uses one padding inset beside its icon");
             await Script(editor,"const e=window.MojiEditor.editor;e.commands.clearContent();e.commands.toggleBlockquote();e.commands.insertContent('引用');e.commands.unsetBlockquote();e.commands.insertContent('正常正文')");await Render();
             var html=await editor.Browser.CoreWebView2.ExecuteScriptAsync("window.MojiEditor.editor.getHTML()");if(html.Contains("blockquote"))throw new Exception("Quote cannot be removed");checks.Add("official quote toggle can be removed without leaving a permanent indent");
             await Script(editor,"const e=window.MojiEditor.editor;e.commands.clearContent();e.commands.toggleTaskList();e.commands.insertContent('Task');e.commands.splitListItem('taskItem');e.commands.insertContent('Second');e.commands.liftListItem('taskItem');e.commands.insertContent('Body')");await Render();
@@ -48,11 +72,19 @@ internal static partial class NativeSmoke
             if(!ReferenceEquals(originalBrowser,editor.Browser)||!ReferenceEquals(originalSurface,FindNamed<DockPanel>(window,"RecordSurface"))||!ReferenceEquals(originalTitle,FindNamed<TextBox>(window,"RecordTitle"))||!ReferenceEquals(originalBody,editor.Parent)||!ReferenceEquals(originalConvert,FindNamed<Button>(window,"ConvertVariable")))throw new Exception("Record switching recreated or reparented the editor surface");
             if(originalConvert!.ActualHeight>46||originalConvert.ActualWidth>180)throw new Exception("Variable action stretched into an unfinished layout");
             if(await editor.Browser.CoreWebView2.ExecuteScriptAsync("Math.round(window.MojiEditor.editor.view.dom.getBoundingClientRect().left + parseFloat(getComputedStyle(window.MojiEditor.editor.view.dom).paddingLeft))")!="28")throw new Exception("Body is not aligned to the native title inset");
+            // Keep title, return path and file actions on one shared baseline.
+            var titleY = originalTitle!.TranslatePoint(new Point(0, originalTitle.ActualHeight / 2), window).Y;
+            var path = FindNamed<Button>(window, "BackToOverview")!;
+            var backY = path.TranslatePoint(new Point(0, path.ActualHeight / 2), window).Y;
+            if (Math.Abs(titleY - backY) > 2 || window.AppHeader.ActualHeight > 70 ||
+                window.NewRecordButton.IsVisible || !window.DetailCreate.IsVisible ||
+                Math.Abs(originalConvert.TranslatePoint(new Point(0, originalConvert.ActualHeight / 2), window).Y - titleY) > 2)
+                throw new Exception("Detail chrome duplicated a row or displaced the notebook controls");
             var bodyLeft=editor.TranslatePoint(new Point(0,0),window).X+28;var titleLeft=originalTitle!.TranslatePoint(new Point(0,0),window).X;if(Math.Abs(bodyLeft-titleLeft)>2)throw new Exception("Native title and web body do not align");
-            checks.Add("rapid record switching retains the same native title, toolbar, fixed conversion row, body host and browser without rebuilding or reparenting; body aligns with title");
+            checks.Add("rapid record switching retains the same native title, toolbar, inline conversion action, body host and browser without rebuilding or reparenting; body aligns with title");
             var list=FindNamed<ListBox>(window,"RecordList")!;var otherRow=list.Items.Cast<NoteRow>().First(r=>r.Note.Id==other.Id);var otherContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(otherRow);var beforePin=vm.State.Notes.First(n=>n.Id==other.Id);FindNamed<Button>(otherContainer,"RecordPin")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(!vm.State.Notes.First(n=>n.Id==other.Id).Pinned||vm.State.Notes.First(n=>n.Id==other.Id).UpdatedAt!=beforePin.UpdatedAt||vm.SelectedId!=id||((NoteRow)list.Items[0]).Note.Id!=other.Id)throw new Exception("Card pin changed the active document, timestamp or failed to reorder");checks.Add("bottom-right pin reorders a record without opening it or changing its edit time");
             otherContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(otherRow);var pinnedButton=FindNamed<Button>(otherContainer,"RecordPin")!;if(FindAll<NativeIcon>(pinnedButton).Single().Kind!="PinFilled"||((SolidColorBrush)pinnedButton.Background).Color!=((SolidColorBrush)Ui.Resource("Accent")).Color)throw new Exception("Pinned action must use the filled icon and strong checked state");
-            var currentContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);if(FindNamed<Button>(window,"ListOptions")!=null||((Border)currentContainer.Template.FindName("item",currentContainer)).Background!=Ui.Resource("RecordSelected")||currentContainer.Foreground!=Ui.Resource("RecordSelectedInk")||currentContainer.Template.FindName("mark",currentContainer)!=null)throw new Exception("Record selection must use a solid surface and reverse text without a vertical marker or duplicate header menu");checks.Add("record cards have separate surfaces, solid selected fills with reverse text and a filled pin without a duplicate header menu");
+            var currentContainer=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);if(FindNamed<Button>(window,"ListOptions")!=null||((Border)currentContainer.Template.FindName("item",currentContainer)).Background!=Ui.Resource("AccentLight")||currentContainer.Foreground!=Ui.Resource("OnSelected")||currentContainer.Template.FindName("mark",currentContainer)!=null)throw new Exception("Reading selection must have a subtle fill, clear type and no duplicate header menu");checks.Add("current note has a subtle highlight and a filled pin without a duplicate header menu");
             FindNamed<Button>(window,"SelectRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(FindNamed<Button>(window,"DeleteSelectedRecords")!.IsEnabled||list.SelectedItems.Count!=0)throw new Exception("Entering selection must be explicit and empty");FindNamed<Button>(window,"SelectAllRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(list.SelectedItems.Count!=list.Items.Count||vm.SelectedId!=id||!ReferenceEquals(editor,await window.ReadyEditor()))throw new Exception("Batch selection must retain the active document");Capture(window,Path.Combine(output,"record-selection-mode.png"));FindNamed<Button>(window,"SelectAllRecords")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(list.SelectedItems.Count!=0||FindNamed<Button>(window,"CancelRecordSelection")?.IsVisible!=true)throw new Exception("Clearing checks must not leave selection mode");FindNamed<Button>(window,"CancelRecordSelection")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(((NoteRow)list.SelectedItem).Note.Id!=id)throw new Exception("Cancel must return to the same active record");checks.Add("explicit selection shows checkboxes/count, toggles all and cancels without opening another record");
             var paletteContent=new StackPanel{Margin=new Thickness(24)};window.RenderThemeSettings(paletteContent);var paletteDialog=Ui.Dialog(window,"主题",new Border{Background=Ui.Resource("Bg"),Child=new ScrollViewer{Content=paletteContent}},600,650);paletteDialog.Show();var unchanged=vm.State.Notes.First(n=>n.Id==id).Content;
             foreach(var palette in ThemeCatalog.All){FindNamed<Button>(paletteDialog,"Theme_"+palette.Id)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Render();if(((SolidColorBrush)Ui.Resource("Ink")).Color!=(Color)ColorConverter.ConvertFromString(palette.Colors["Ink"])||((SolidColorBrush)Ui.Resource("OnAccent")).Color!=(Color)ColorConverter.ConvertFromString(palette.Colors["OnAccent"])||Ui.Palette(vm.State.Preferences).Id!=palette.Id||await editor.Browser.CoreWebView2.ExecuteScriptAsync("document.documentElement.dataset.palette")!=Json.Serialize(palette.Id)||vm.State.Notes.First(n=>n.Id==id).Content!=unchanged)throw new Exception("Palette did not reach the persistent native/editor surface");Capture(window,Path.Combine(output,"theme-"+palette.Id+".png"));}Capture(paletteDialog,Path.Combine(output,"theme-picker.png"));FindNamed<Button>(paletteDialog,"Theme_cloud")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));paletteDialog.Close();await Render();checks.Add("six visual theme cards update native and web colors without changing the active record or its content");
@@ -87,12 +119,69 @@ internal static partial class NativeSmoke
             if (publicUpdate is null || publicUpdate.Version < new Version(2,4,0) || publicUpdate.Sha256 is null) throw new Exception("Public small-feed discovery did not find an update for the installed old version");
             await File.WriteAllTextAsync(Path.Combine(output,"public-update-check.json"),Json.Serialize(new{success=true,current="2.3.0",found=publicUpdate.Version.ToString(),publicUpdate.Asset.BrowserDownloadUrl,publicUpdate.Asset.Size,publicUpdate.Sha256}));
             checks.Add("public small-feed discovery finds the latest published Windows package for 2.3.0 without credentials");
+            Exception? updateUiFailure = null;
+            _ = Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var dialog = Application.Current.Windows.OfType<Window>().Single(w => w.Owner == window && w.Title == "偏好设置");
+                try
+                {
+                    Capture(dialog, Path.Combine(output, "about-updates.png"));
+                    var action = FindNamed<Button>(dialog, "UpdateAction")!;
+                    var status = FindNamed<TextBlock>(dialog, "UpdateStatus")!.Text;
+                    if (action.IsVisible != status.StartsWith("可更新至正式版 v", StringComparison.Ordinal))
+                        throw new Exception("Unexpected download action when opening update settings: " + status);
+                }
+                catch (Exception error) { updateUiFailure = error; }
+                finally { dialog.Close(); }
+            }), DispatcherPriority.ContextIdle);
+            window.SettingsDialog("about");
+            if (updateUiFailure != null) throw updateUiFailure;
+            checks.Add("update settings expose a download only for a newer release");
             await CheckIdleRecoveryAndOverview(window,vm,checks,output);editor=await window.ReadyEditor();
             Application.Current.ShutdownMode=ShutdownMode.OnExplicitShutdown;await editor.Flush();await vm.SaveAsync();window.Close();await Render();checks.Add("closing waits for the shared editor bridge and local save");
             if(Environment.GetEnvironmentVariable("MOJI_FORCE_WEBVIEW_BOOTSTRAP")=="1"&&EditorFiles.BootstrapperInvocations!=1)throw new Exception("Reopening editors must reuse the shared Evergreen runtime");
             await File.WriteAllTextAsync(Path.Combine(output,"report.json"),Json.Serialize(new{success=true,framework="WPF / WebView2 / Tiptap 3.34.0 official Simple Editor",embeddedBrowser=true,editorReadyMilliseconds,bootstrapperInvocations=EditorFiles.BootstrapperInvocations,hasFixedRuntime=EditorFiles.HasFixedRuntime,sharedRuntime=CoreWebView2Environment.GetAvailableBrowserVersionString(),checks}));Application.Current.Shutdown(0);
         } catch(Exception e){await File.WriteAllTextAsync(Path.Combine(output,"report.json"),Json.Serialize(new{success=false,error=e.ToString(),checks}));Application.Current.Shutdown(1);}
     }
+    private static async Task CheckFocusMode(MainWindow window, SharedEditorView editor, string output)
+    {
+        var title = FindNamed<TextBox>(window, "RecordTitle")!;
+        var browser = editor.Browser;
+        var bounds = window.RestoreBounds;
+        var style = window.WindowStyle;
+        var resize = window.ResizeMode;
+        title.Focus();
+        title.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(title), 0, Key.F11)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await editor.RefreshAppearance();
+        await Render();
+        const string exit = "document.querySelector('.moji-focus-bar button[aria-label=退出全屏]')";
+        if (window.WindowStyle != WindowStyle.None || title.IsVisible || window.NotebookSidebar.IsVisible || window.AppHeader.IsVisible ||
+            Math.Abs(editor.ActualWidth - window.Root.ActualWidth) > 1 || Math.Abs(editor.ActualHeight - window.Root.ActualHeight) > 1 ||
+            await browser.CoreWebView2.ExecuteScriptAsync($"!!{exit} && Math.abs(innerWidth-screen.width)<=2 && Math.abs(innerHeight-screen.height)<=2") != "true")
+            throw new Exception("Full-screen editor does not fill the current monitor or lacks an exit control");
+        await using (var stream = File.Create(Path.Combine(output, "editor-fullscreen.png")))
+            await browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+        await Script(editor, exit + ".click()");
+        await Until(() => title.IsVisible);
+        if (window.WindowStyle != style || window.ResizeMode != resize || window.WindowState != WindowState.Normal ||
+            Math.Abs(window.RestoreBounds.Width - bounds.Width) > 2 || Math.Abs(window.RestoreBounds.Height - bounds.Height) > 2)
+            throw new Exception("Floating exit did not restore the window");
+
+        window.WindowState = WindowState.Maximized;
+        await Render();
+        await Script(editor, "document.dispatchEvent(new KeyboardEvent('keydown',{key:'F11',bubbles:true}))");
+        await Until(() => window.WindowStyle == WindowStyle.None);
+        window.Navigate(window.VM.View, window.VM.SelectedId);
+        await window.ReadyEditor();
+        await Render();
+        if (window.WindowState != WindowState.Maximized || !title.IsVisible || !ReferenceEquals(browser, editor.Browser) ||
+            await browser.CoreWebView2.ExecuteScriptAsync($"!!{exit}") != "false")
+            throw new Exception("Navigation lost the maximized layout or recreated the browser");
+        window.WindowState = WindowState.Normal;
+        await Render();
+    }
+
     private static bool SelectedGlyphsVisible(Window window,TextBox box)
     {
         var root=(FrameworkElement)window.Content;var first=box.GetRectFromCharacterIndex(0);var last=box.GetRectFromCharacterIndex(box.Text.Length-1,true);first.Union(last);var at=box.TranslatePoint(first.TopLeft,root);var crop=new Int32Rect(Math.Max(0,(int)at.X),Math.Max(0,(int)at.Y),Math.Max(1,(int)Math.Ceiling(first.Width)),Math.Max(1,(int)Math.Ceiling(first.Height)));var image=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(root);var pixels=new byte[crop.Width*crop.Height*4];image.CopyPixels(crop,pixels,crop.Width*4,0);var ink=0;for(var i=0;i<pixels.Length;i+=4)if(pixels[i]<120&&pixels[i+1]<110&&pixels[i+2]<100&&pixels[i+3]>200)ink++;return ink>=box.Text.Length;

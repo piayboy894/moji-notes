@@ -29,6 +29,18 @@ class UpdateCheckException(message: String, cause: Throwable? = null) : IOExcept
 @Serializable private data class ReleaseAsset(val name: String, @SerialName("browser_download_url") val url: String, val size: Long, val digest: String? = null)
 @Serializable private data class Release(@SerialName("tag_name") val tag: String, val draft: Boolean, val prerelease: Boolean, val assets: List<ReleaseAsset>)
 
+data class AndroidCheckResult(val published: AndroidUpdate?, val currentCode: Int, val debug: Boolean) {
+    // Debug installations use a different package ID and cannot install the release APK in place.
+    val available = published?.takeIf { !debug && it.versionCode > currentCode }
+    val status = when {
+        published == null -> "暂未找到适用于本机的正式版"
+        debug -> "最新正式版 v${published.version}，调试版需单独安装"
+        available != null -> "可更新至正式版 v${available.version}"
+        published.versionCode == currentCode -> "已是最新正式版 v${published.version}"
+        else -> "最新正式版为 v${published.version}，低于本机版本"
+    }
+}
+
 internal class UpdateCatalog(
     client: OkHttpClient,
     private val feeds: List<String> = listOf("https://raw.githubusercontent.com/piayboy894/moji-notes/main/updates/android.json", "https://github.com/piayboy894/moji-notes/releases/download/update-channel/android.json"),
@@ -36,14 +48,16 @@ internal class UpdateCatalog(
 ) {
     private val http = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
 
-    suspend fun check(currentCode: Int): AndroidUpdate? = coroutineScope {
+    suspend fun check(currentCode: Int, debug: Boolean = false) = AndroidCheckResult(latest(), currentCode, debug)
+
+    private suspend fun latest(): AndroidUpdate? = coroutineScope {
         val results = feeds.map { url -> async {
             try { Result.success(parseFeed(read(url, 65536))) }
             catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) { Result.failure(error) }
         } }.awaitAll()
         val valid = results.mapNotNull { it.getOrNull() }.maxByOrNull { it.versionCode }
-        if (valid != null) return@coroutineScope valid.takeIf { it.versionCode > currentCode }
+        if (valid != null) return@coroutineScope valid
         val errors = results.mapNotNull { it.exceptionOrNull() }.toMutableList()
         try {
             json.decodeFromString<List<Release>>(read(api, 1048576))
@@ -55,7 +69,7 @@ internal class UpdateCatalog(
                     val hash = asset.digest?.removePrefix("sha256:") ?: return@mapNotNull null
                     validate(version, asset.url, name, asset.size, hash)
                     AndroidUpdate(version, code, asset.url, asset.size, hash.lowercase(), releaseUrl(version))
-                }.filter { it.versionCode > currentCode }.maxByOrNull { it.versionCode }
+                }.maxByOrNull { it.versionCode }
         } catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) { errors += error; throw failure(errors) }
     }

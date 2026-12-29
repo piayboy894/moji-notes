@@ -5,16 +5,9 @@ import { EditorContext, useEditor } from "@tiptap/react"
 
 import { ImageBackgroundMenu } from "@/image-background"
 import { editorOptions } from "@/editor-options"
-import { VersionNavigation, VersionSheets } from "@/version-sheets"
-import { ScrollableToolbar } from "./scrollable-toolbar"
-
-// --- UI Primitives ---
-import { Button } from "@/components/tiptap-ui-primitive/button"
-import { Spacer } from "@/components/tiptap-ui-primitive/spacer"
-import {
-  ToolbarGroup,
-  ToolbarSeparator,
-} from "@/components/tiptap-ui-primitive/toolbar"
+import { VersionSheets } from "@/version-sheets"
+import { FormattingToolbar } from "./formatting-toolbar"
+import { FocusBar } from "@/focus-bar"
 
 // --- Tiptap Node ---
 import "@/components/tiptap-node/blockquote-node/blockquote-node.scss"
@@ -25,161 +18,15 @@ import "@/components/tiptap-node/image-node/image-node.scss"
 import "@/components/tiptap-node/heading-node/heading-node.scss"
 import "@/components/tiptap-node/paragraph-node/paragraph-node.scss"
 
-// --- Tiptap UI ---
-import { HeadingDropdownMenu } from "@/components/tiptap-ui/heading-dropdown-menu"
-import { ImageUploadButton } from "@/components/tiptap-ui/image-upload-button"
-import { ListDropdownMenu } from "@/components/tiptap-ui/list-dropdown-menu"
-import { BlockquoteButton } from "@/components/tiptap-ui/blockquote-button"
-import { CodeBlockButton } from "@/components/tiptap-ui/code-block-button"
-import {
-  ColorHighlightPopover,
-  ColorHighlightPopoverContent,
-  ColorHighlightPopoverButton,
-} from "@/components/tiptap-ui/color-highlight-popover"
-import {
-  LinkPopover,
-  LinkContent,
-  LinkButton,
-} from "@/components/tiptap-ui/link-popover"
-import { MarkButton } from "@/components/tiptap-ui/mark-button"
-import { TextAlignButton } from "@/components/tiptap-ui/text-align-button"
-import { UndoRedoButton } from "@/components/tiptap-ui/undo-redo-button"
-
-// --- Icons ---
-import { ArrowLeftIcon } from "@/components/tiptap-icons/arrow-left-icon"
-import { HighlighterIcon } from "@/components/tiptap-icons/highlighter-icon"
-import { LinkIcon } from "@/components/tiptap-icons/link-icon"
-
-// --- Hooks ---
-import { useIsMobile } from "@/hooks/use-mobile"
-
 // --- Components ---
 import { bindEditor, editorMounted, getPageState, subscribePages } from "@/native"
 
 // --- Styles ---
 import "@/components/tiptap-templates/simple/simple-editor.scss"
 
-
-
-const MainToolbarContent = ({
-  onHighlighterClick,
-  onLinkClick,
-  isMobile,
-  editingField,
-  navigation,
-}: {
-  onHighlighterClick: () => void
-  onLinkClick: () => void
-  isMobile: boolean
-  editingField:boolean
-  navigation: React.ReactNode
-}) => {
-  const inactive=editingField?{disabled:true}:{}
-  return (
-    <>
-      <Spacer />
-
-      <ToolbarGroup>
-        <UndoRedoButton action="undo" />
-        <UndoRedoButton action="redo" />
-      </ToolbarGroup>
-
-      <ToolbarSeparator />
-
-      <ToolbarGroup>
-        <HeadingDropdownMenu {...inactive} levels={[1, 2, 3, 4]} portal />
-        <ListDropdownMenu
-          types={["bulletList", "orderedList", "taskList"]}
-          portal
-        />
-        <BlockquoteButton {...inactive} />
-        <CodeBlockButton {...inactive} />
-      </ToolbarGroup>
-
-      <ToolbarSeparator />
-
-      <ToolbarGroup>
-        <MarkButton {...inactive} type="bold" />
-        <MarkButton {...inactive} type="italic" />
-        <MarkButton {...inactive} type="strike" />
-        <MarkButton {...inactive} type="code" />
-        <MarkButton {...inactive} type="underline" />
-        {!isMobile ? (
-          <ColorHighlightPopover {...inactive} />
-        ) : (
-          <ColorHighlightPopoverButton {...inactive} onClick={onHighlighterClick} />
-        )}
-        {!isMobile ? <LinkPopover {...inactive} /> : <LinkButton {...inactive} onClick={onLinkClick} />}
-      </ToolbarGroup>
-
-      <ToolbarSeparator />
-
-      <ToolbarGroup>
-        <MarkButton {...inactive} type="superscript" />
-        <MarkButton {...inactive} type="subscript" />
-      </ToolbarGroup>
-
-      <ToolbarSeparator />
-
-      <ToolbarGroup>
-        <TextAlignButton {...inactive} align="left" />
-        <TextAlignButton {...inactive} align="center" />
-        <TextAlignButton {...inactive} align="right" />
-        <TextAlignButton {...inactive} align="justify" />
-      </ToolbarGroup>
-
-      <ToolbarSeparator />
-
-      <ToolbarGroup>
-        <ImageUploadButton {...inactive} text="图片" />
-        {navigation}
-      </ToolbarGroup>
-
-      <Spacer />
-
-
-    </>
-  )
-}
-
-const MobileToolbarContent = ({
-  type,
-  onBack,
-}: {
-  type: "highlighter" | "link"
-  onBack: () => void
-}) => (
-  <>
-    <ToolbarGroup>
-      <Button data-style="ghost" onClick={onBack}>
-        <ArrowLeftIcon className="tiptap-button-icon" />
-        {type === "highlighter" ? (
-          <HighlighterIcon className="tiptap-button-icon" />
-        ) : (
-          <LinkIcon className="tiptap-button-icon" />
-        )}
-      </Button>
-    </ToolbarGroup>
-
-    <ToolbarSeparator />
-
-    {type === "highlighter" ? (
-      <ColorHighlightPopoverContent />
-    ) : (
-      <LinkContent />
-    )}
-  </>
-)
-
 export function SimpleEditor() {
-  const isMobile = useIsMobile()
   const [editingField,setEditingField]=React.useState(false)
   React.useEffect(()=>{const update=()=>setEditingField(!!document.activeElement?.closest('.moji-variable-input'));document.addEventListener('focusin',update);document.addEventListener('focusout',update);window.addEventListener('moji-document',update);return()=>{document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);window.removeEventListener('moji-document',update)}},[])
-  const [mobileView, setMobileView] = React.useState<
-    "main" | "highlighter" | "link"
-  >("main")
-  React.useEffect(()=>{const reset=()=>setMobileView("main");window.addEventListener("moji-document",reset);return()=>window.removeEventListener("moji-document",reset)},[])
-
   const primary = useEditor({
     ...editorOptions(),
     immediatelyRender: false,
@@ -189,35 +36,17 @@ export function SimpleEditor() {
   const state = React.useSyncExternalStore(subscribePages, getPageState)
   const editor = state.active || primary
 
-  React.useEffect(() => {
-    if (!isMobile && mobileView !== "main") {
-      setMobileView("main")
-    }
-  }, [isMobile, mobileView])
+  const toolbar = <FormattingToolbar key={state.session} state={state} editingField={editingField} />
 
   return (
     <div className="moji-editor-shell">
       <EditorContext.Provider value={{ editor }}>
-        <ScrollableToolbar view={mobileView}>
-          {mobileView === "main" ? (
-            <MainToolbarContent
-              onHighlighterClick={() => setMobileView("highlighter")}
-              onLinkClick={() => setMobileView("link")}
-              isMobile={isMobile}
-              editingField={editingField}
-              navigation={state.prompt && <VersionNavigation key={state.session} state={state} />}
-            />
-          ) : (
-            <MobileToolbarContent
-              type={mobileView === "highlighter" ? "highlighter" : "link"}
-              onBack={() => setMobileView("main")}
-            />
-          )}
-        </ScrollableToolbar>
+        {state.focusMode ? <FocusBar key={state.session} state={state}>{toolbar}</FocusBar> : toolbar}
 
         {primary && <ImageBackgroundMenu editor={primary} onReady={() => editorMounted(primary)} />}
         {state.pages.filter(page => page !== primary).map(page => <ImageBackgroundMenu key={page.instanceId} editor={page} />)}
-        <div className={state.prompt ? "simple-editor-wrapper moji-prompt-editor" : "simple-editor-wrapper"}>
+        <div className={state.prompt ? "simple-editor-wrapper moji-prompt-editor" : "simple-editor-wrapper"}
+          onScroll={({ currentTarget }) => currentTarget.parentElement?.toggleAttribute("data-scrolled", currentTarget.scrollTop > 1)}>
           <VersionSheets state={state} primary={primary} />
         </div>
       </EditorContext.Provider>

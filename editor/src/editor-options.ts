@@ -7,7 +7,7 @@ import { Typography } from "@tiptap/extension-typography"
 import { Highlight } from "@tiptap/extension-highlight"
 import { Subscript } from "@tiptap/extension-subscript"
 import { Superscript } from "@tiptap/extension-superscript"
-import { Selection } from "@tiptap/extensions"
+import { Placeholder, Selection } from "@tiptap/extensions"
 
 import { ImageUploadNode } from "@/components/tiptap-node/image-upload-node/image-upload-node-extension"
 import { HorizontalRule } from "@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node-extension"
@@ -15,6 +15,7 @@ import { MojiVariable } from "./prompt-field"
 import { reportImageError } from "./native"
 import { LegacyAndroidInput } from "./legacy-android-input"
 import { EditorIndent } from "./editor-indent"
+import { EditorHeadings } from "./editor-headings"
 import { listClipboardText } from "./list-clipboard"
 import { handleImageUpload, MAX_FILE_SIZE } from "@/lib/tiptap-utils"
 
@@ -35,7 +36,10 @@ export function editorOptions(): Partial<EditorOptions> {
     },
     extensions: [
       EditorIndent,
+      EditorHeadings,
       StarterKit.configure({
+        // An appended paragraph would join Ctrl+A and defeat the next heading toggle.
+        trailingNode: { notAfter: ["heading"] },
         codeBlock: { enableTabIndentation: true, tabSize: 4 },
         horizontalRule: false,
         link: {
@@ -55,6 +59,12 @@ export function editorOptions(): Partial<EditorOptions> {
       Superscript,
       Subscript,
       Selection,
+      Placeholder.configure({
+        placeholder: "开始记录…",
+        showOnlyCurrent: false,
+        // Never insert a placeholder node into the saved document.
+        emptyEditorClass: "moji-empty",
+      }),
       ImageUploadNode.configure({
         accept: "image/*",
         maxSize: MAX_FILE_SIZE,

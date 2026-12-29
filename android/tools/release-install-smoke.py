@@ -72,7 +72,7 @@ try:
         raise RuntimeError("Install tests must run on an Android emulator, never a personal device")
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     adb("install", "-r", str(APK)); launch(); wait_node(resource="home-title")
-    wait_node(resource="home-title", contains="0")
+    wait_node(resource="empty-notebooks", contains="第一个记事本")
     tap(wait_node(resource="add-notebook-card"))
     enter("notebook-name", "ReleaseTest")
     tap(wait_node(text="创建记事本"))

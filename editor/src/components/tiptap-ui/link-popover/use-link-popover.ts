@@ -118,13 +118,13 @@ export function useLinkHandler(props: LinkHandlerProps) {
     if (!url || !editor) return
 
     const { selection } = editor.state
-    const isEmpty = selection.empty
+    const insertUrl = selection.empty && !editor.isActive("link")
 
     let chain = editor.chain().focus()
 
     chain = chain.extendMarkRange("link").setLink({ href: url })
 
-    if (isEmpty) {
+    if (insertUrl) {
       chain = chain.insertContent({ type: "text", text: url })
     }
 

@@ -7,6 +7,8 @@
 
 body{--tt-theme-text:var(--moji-ink,#24272F)}
 .dark body{--tt-theme-text:var(--moji-ink,#EDEEF0)}
+// Keep the first line of a section visually attached to its heading.
+.tiptap.ProseMirror :is(h1,h2,h3,h4) + :is(p,ul,ol) { margin-top: .5em; }
 .tiptap.ProseMirror a{color:var(--moji-accent)}
 
 @media print{.tiptap-toolbar{display:none!important}.simple-editor-wrapper,.simple-editor-content{height:auto!important;overflow:visible!important}.simple-editor-content .tiptap.ProseMirror.simple-editor{padding:0!important}html,body,#app{height:auto!important;background:white!important}}
@@ -44,8 +46,13 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
 .moji-version-sheet {
   background: var(--moji-panel);
   border: 1px solid var(--moji-line);
-  border-radius: 8px;
+  border-radius: 12px;
   scroll-margin-top: 8px;
+
+  &[data-current] {
+    .moji-version-name { color: var(--moji-accent); }
+    &:focus-within { border-color: var(--moji-outline); }
+  }
 
   .moji-sheet-header {
     display: flex;
@@ -61,7 +68,14 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
     font-weight: 600;
     color: var(--moji-sub);
     overflow-wrap: anywhere;
-    .moji-version-name { text-align: start; touch-action: manipulation; user-select: none; }
+    .moji-version-name {
+      text-align: start;
+      touch-action: manipulation;
+      user-select: none;
+      min-height: 28px;
+      svg { display: inline-block; width: 20px; height: 20px; padding: 3px; vertical-align: middle; margin-left: 4px; color: var(--moji-sub); }
+      &:hover svg, &:focus-visible svg { color: var(--moji-accent); }
+    }
     input { width: 100%; color: var(--moji-ink); background: var(--moji-panel); outline: 1px solid var(--moji-accent); border-radius: 3px; }
   }
   .simple-editor-content { min-height: 0; }
@@ -102,14 +116,18 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
   gap: 4px;
   min-height: 42px;
   padding: 0 16px;
+  font-size: .875rem;
+  font-weight: 500;
   border: 1px solid var(--moji-line);
   border-radius: 8px;
   background: var(--moji-panel);
-  color: var(--moji-ink);
+  color: var(--moji-accent);
+  &:hover, &:focus-visible { background: var(--moji-accentlight); color: var(--moji-onselected); }
 }
 .moji-version-nav {
   z-index: 50;
-  width: 10rem;
+  width: min(13rem, calc(100vw - 16px));
+  font-size: .875rem;
   max-height: min(55vh, 24rem);
   overflow-y: auto;
   padding: 4px;
@@ -128,4 +146,106 @@ body,.simple-editor-wrapper,.simple-editor-content .tiptap.ProseMirror.simple-ed
   .moji-version-stack { display: block; padding: 0; }
   .moji-version-sheet { border: 0; }
   .moji-version-sheet + .moji-version-sheet { break-before: page; }
+}
+
+// A visual-only empty state keeps placeholders out of saved or copied text.
+@media screen {
+  .tiptap.ProseMirror[contenteditable="true"] > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
+    content: "开始记录…";
+    position: absolute;
+    pointer-events: none;
+    color: var(--moji-sub);
+    opacity: .7;
+  }
+  .moji-version-sheet .tiptap.ProseMirror[contenteditable="true"] > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
+    content: "输入提示词…";
+  }
+}
+
+// Native navigation and the editor share one baseline. Normal tools stay on
+// the page. Only transient menus and full-screen controls diffuse the page below.
+.moji-editor-shell[data-scrolled] > .moji-toolbar-row {
+  box-shadow: 0 8px 12px -10px #23306047;
+}
+.tiptap.ProseMirror > p.moji-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--moji-sub);
+  pointer-events: none;
+  float: left;
+  height: 0;
+  font: inherit;
+}
+.moji-editor-shell > .moji-toolbar-row .tiptap-toolbar .tiptap-button-icon { width: 17px; height: 17px; }
+.moji-levels .tiptap-card .tiptap-button {
+  min-width: 188px;
+  height: 41px;
+  padding: 0 12px;
+  gap: 13px;
+  .tiptap-button-text { font-weight: 600; }
+  &[data-level="0"] .tiptap-button-text { font-weight: 400; }
+  &[data-level="1"] .tiptap-button-text { font-size: 1.16rem; }
+  &[data-level="2"] .tiptap-button-text { font-size: 1.04rem; }
+  &[data-level="3"] .tiptap-button-text { font-size: .94rem; }
+  &[aria-pressed="true"]::after {
+    content: "";
+    width: 6px;
+    height: 11px;
+    margin: 0 4px 3px;
+    border: solid currentColor;
+    border-width: 0 1.8px 1.8px 0;
+    transform: rotate(45deg);
+  }
+}
+.moji-levels .tiptap-button-group { gap: 2px; }
+@media screen {
+  .moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card,
+  .moji-more-formats, .moji-version-nav, .moji-image-backgrounds {
+    border-radius: 16px;
+    box-shadow: 0 8px 24px -6px #18202824, 0 2px 4px #1820280a;
+    background-color: var(--moji-raised);
+    @supports (backdrop-filter: blur(1px)) and (color: color-mix(in srgb, red, blue)) {
+      background-color: color-mix(in srgb, var(--moji-raised) 92%, transparent);
+      backdrop-filter: blur(16px);
+      border-color: color-mix(in srgb, var(--moji-ink) 10%, transparent);
+      box-shadow: inset 0 1px 0 #ffffff30, 0 8px 24px -6px #18202824, 0 1px 4px #1820280a;
+    }
+  }
+  .dark :is(.moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card, .moji-more-formats, .moji-version-nav, .moji-image-backgrounds) {
+    box-shadow: inset 0 1px 0 #ffffff0a, 0 12px 32px #0004;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .moji-focus-bar, .tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card,
+  .moji-more-formats, .moji-version-nav, .moji-image-backgrounds {
+    background-color: var(--moji-raised);
+    backdrop-filter: none;
+    border-color: var(--moji-outline);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .moji-toolbar-row, .moji-toolbar-row .tiptap-button { transition: none; }
+  .tiptap-button:active:enabled { transform: none; }
+}
+@media print { .tiptap.ProseMirror > p.moji-empty:first-child::before { content: none; } }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  // Always enter from the anchor side. Dismissal should never replay the
+  // opening animation or leave a menu intercepting the next keystroke.
+  :is(.tiptap-dropdown-menu, .tiptap-popover)[data-side][data-state="open"] {
+    --menu-offset: 0 -4px;
+    &[data-side="top"] { --menu-offset: 0 4px; }
+    &[data-side="right"] { --menu-offset: -4px 0; }
+    &[data-side="left"] { --menu-offset: 4px 0; }
+    animation: moji-menu-in 125ms cubic-bezier(.2, 0, 0, 1);
+  }
+  :is(.tiptap-dropdown-menu, .tiptap-popover)[data-side][data-state="closed"] {
+    pointer-events: none;
+    animation: moji-menu-out 75ms ease-in forwards;
+  }
+  @keyframes moji-menu-in {
+    from { opacity: .35; translate: var(--menu-offset); }
+  }
+  @keyframes moji-menu-out {
+    to { opacity: 0; }
+  }
 }

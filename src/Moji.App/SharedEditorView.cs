@@ -17,7 +17,7 @@ internal sealed class SharedEditorView : Grid, IDisposable
     private readonly Dictionary<string, TaskCompletionSource> pending = [];
     private TaskCompletionSource pageReady = NewCompletion(), ready = NewCompletion();
     private Task? initialization;
-    private bool disposed, active, needsRecovery, recoveryQueued;
+    private bool disposed, active, needsRecovery, recoveryQueued, focusMode;
     private ContextMenu? browserMenu;
     private int request, generation;
     private long epoch = -1;
@@ -30,6 +30,7 @@ internal sealed class SharedEditorView : Grid, IDisposable
     public bool CanConvert { get; private set; }
     public Action<bool>? SelectionChanged { get; set; }
     public event Action<string>? ActionRequested;
+    public event Action? Unavailable;
     private static TaskCompletionSource NewCompletion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public SharedEditorView(WorkspaceViewModel model)
@@ -87,6 +88,8 @@ internal sealed class SharedEditorView : Grid, IDisposable
         needsRecovery = true; ClearSelectionAvailability(); pageReady.TrySetException(error);
         foreach (var completion in pending.Values) completion.TrySetException(error);
         pending.Clear();
+        // Restoring a top-level window may pump messages. Leave the WebView2 callback first.
+        if (focusMode) Dispatcher.BeginInvoke(new Action(() => { if (!disposed && focusMode) Unavailable?.Invoke(); }));
     }
     private void Receive(CoreWebView2WebMessageReceivedEventArgs e, int ownGeneration)
     {
@@ -121,7 +124,7 @@ internal sealed class SharedEditorView : Grid, IDisposable
     private string Configuration()
     {
         var p = vm.State?.Preferences ?? new();
-        return Json.Serialize(new { theme = Ui.IsDark(p.Theme) ? "dark" : "light", palette = Ui.Palette(p).Id, fontSize = p.FontSize, fontFamily = InstalledFonts.CssFamily(p.FontFamily), shortcuts = Shortcuts.Actions.Where(a => !a.Id.StartsWith("record")).ToDictionary(a => a.Id, a => Shortcuts.Binding(p, a.Id)), defaults = Shortcuts.Actions.Where(a => !a.Id.StartsWith("record")).ToDictionary(a => a.Id, a => a.Default) });
+        return Json.Serialize(new { theme = Ui.IsDark(p.Theme) ? "dark" : "light", palette = Ui.Palette(p).Id, focusMode, fontSize = p.FontSize, fontFamily = InstalledFonts.CssFamily(p.FontFamily), shortcuts = Shortcuts.Actions.Where(a => !a.Id.StartsWith("record")).ToDictionary(a => a.Id, a => Shortcuts.Binding(p, a.Id)), defaults = Shortcuts.Actions.Where(a => !a.Id.StartsWith("record")).ToDictionary(a => a.Id, a => a.Default) });
     }
     private async Task Send(string command, object? value = null, TimeSpan? timeout = null, Action? posting = null)
     {
@@ -145,11 +148,12 @@ internal sealed class SharedEditorView : Grid, IDisposable
     { await Initialize(); await pageReady.Task.WaitAsync(TimeSpan.FromSeconds(25)); }
     private async Task Load(Note note)
     {
-        var config = Json.Deserialize<Dictionary<string, JsonElement>>(Configuration());
+        var appearance = Configuration();
+        var config = Json.Deserialize<Dictionary<string, JsonElement>>(appearance);
         var documentSession=Guid.NewGuid().ToString("N");var documentEpoch=vm.WorkspaceEpoch;
         var payload = new Dictionary<string, object?> { ["id"] = note.Id, ["session"] = documentSession, ["content"] = note.Content, ["variables"] = note.Variables, ["prompt"] = vm.State?.Notebooks.FirstOrDefault(b => b.Id == note.NotebookId)?.Mode == NoteMode.Prompt };
         foreach (var (key, value) in config) payload[key] = value;
-        await Send("load", payload, TimeSpan.FromSeconds(25),()=>{noteId=note.Id;epoch=documentEpoch;session=documentSession;lastContent=note.Content;});lastAppearance = Configuration();
+        await Send("load", payload, TimeSpan.FromSeconds(25),()=>{noteId=note.Id;epoch=documentEpoch;session=documentSession;lastContent=note.Content;});lastAppearance = appearance;
         if (!active) await Send("deactivate");
     }
     private async Task Recover()
@@ -211,7 +215,8 @@ internal sealed class SharedEditorView : Grid, IDisposable
                 if (version != request || disposed) return;
                 if (note.Id == noteId && epoch == vm.WorkspaceEpoch && note.Content == lastContent)
                 {
-                    if (!active || lastAppearance != Configuration()) { await Send("configure", Json.Deserialize<JsonElement>(Configuration())); await Send("activate"); lastAppearance = Configuration(); }
+                    var appearance = Configuration();
+                    if (!active || lastAppearance != appearance) { await Send("configure", Json.Deserialize<JsonElement>(appearance)); await Send("activate"); lastAppearance = appearance; }
                     active = true; return;
                 }
                 if(noteId!="")await Send("deactivate");
@@ -223,12 +228,35 @@ internal sealed class SharedEditorView : Grid, IDisposable
         }
         catch (Exception error) { completion.TrySetException(error); throw; }
     }
-    public Task RefreshAppearance() => Refresh();
-    private async Task Refresh()
+    public void SetFocusMode(bool enabled)
     {
-        if (vm.State == null || disposed || !pageReady.Task.IsCompletedSuccessfully || needsRecovery || lastAppearance == Configuration()) return;
-        try { await WithRecovery(async () => { var config = Configuration(); await Send("configure", Json.Deserialize<JsonElement>(config)); lastAppearance = config; ApplyBackground(); }); }
-        catch (Exception error) { if (!disposed) { needsRecovery = true; AppDiagnostics.Write("editor-appearance", error.GetType().Name); } }
+        focusMode = enabled;
+        _ = RefreshAppearance();
+    }
+    public async Task RefreshAppearance()
+    {
+        if (vm.State == null || disposed || !pageReady.Task.IsCompletedSuccessfully || needsRecovery) return;
+        // A second toggle may arrive before the first configure is acknowledged.
+        // Compare with the applied state after any pending switch, not before.
+        if (switching.CurrentCount != 0 && lastAppearance == Configuration()) return;
+        try
+        {
+            await WithRecovery(async () =>
+            {
+                var config = Configuration();
+                if (lastAppearance == config) return;
+                await Send("configure", Json.Deserialize<JsonElement>(config));
+                lastAppearance = config;
+                ApplyBackground();
+            });
+        }
+        catch (Exception error)
+        {
+            if (disposed) return;
+            needsRecovery = true;
+            AppDiagnostics.Write("editor-appearance", error.GetType().Name);
+            if (focusMode) Unavailable?.Invoke();
+        }
     }
     public void Deactivate()
     {
@@ -249,7 +277,9 @@ internal sealed class SharedEditorView : Grid, IDisposable
     public Task Flush() => disposed || noteId=="" || epoch!=vm.WorkspaceEpoch ? Task.CompletedTask : WithRecovery(FlushCurrent);
     private void ShowFailure(Exception error)
     {
-        AppDiagnostics.Write("editor-unavailable", error.GetType().Name); Children.Clear();
+        AppDiagnostics.Write("editor-unavailable", error.GetType().Name);
+        if (focusMode) Unavailable?.Invoke();
+        Children.Clear();
         var message = error is EditorRuntimeUnavailableException ? error.Message : "编辑器暂时不可用，已收到的内容保留在本机";
         var content = Ui.Stack(Ui.Text(message, 14), Ui.Button("重试", () => { needsRecovery = true; QueueRecovery(); }));
         content.HorizontalAlignment = HorizontalAlignment.Center; content.VerticalAlignment = VerticalAlignment.Center; Children.Add(content);

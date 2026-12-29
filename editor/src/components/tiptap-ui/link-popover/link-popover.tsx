@@ -4,7 +4,6 @@ import * as React from "react"
 import type { Editor } from "@tiptap/react"
 
 // --- Hooks ---
-import { useIsMobile } from "@/hooks/use-mobile"
 import { useTiptapEditor } from "@/hooks/use-tiptap-editor"
 
 // --- Icons ---
@@ -110,8 +109,6 @@ const LinkMain: React.FC<LinkMainProps> = ({
   openLink,
   isActive,
 }) => {
-  const isMobile = useIsMobile()
-
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Enter") {
       event.preventDefault()
@@ -120,21 +117,13 @@ const LinkMain: React.FC<LinkMainProps> = ({
   }
 
   return (
-    <Card
-      style={{
-        ...(isMobile ? { boxShadow: "none", border: 0 } : {}),
-      }}
-    >
-      <CardBody
-        style={{
-          ...(isMobile ? { padding: 0 } : {}),
-        }}
-      >
+    <Card className="moji-link-card">
+      <CardBody>
         <CardItemGroup orientation="horizontal">
           <InputGroup>
             <Input
               type="url"
-              placeholder="输入链接地址"
+              placeholder="输入链接地址" aria-label="链接地址"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -290,7 +279,7 @@ export const LinkPopover = React.forwardRef<
           </LinkButton>
         </PopoverTrigger>
 
-        <PopoverContent>
+        <PopoverContent aria-label="链接" collisionPadding={8}>
           <LinkMain
             url={url}
             setUrl={setUrl}

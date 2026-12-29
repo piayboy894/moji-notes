@@ -1,0 +1,84 @@
+.moji-focus-bar {
+  position: fixed;
+  z-index: 30;
+  bottom: 16px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 18px;
+  border: 1px solid var(--moji-line);
+  background: var(--moji-raised);
+  color: var(--moji-ink);
+  box-shadow: 0 3px 14px #00000014, 0 1px 3px #00000008;
+
+  &[data-position="top"] { bottom: auto; top: 16px; }
+  &[data-expanded="true"] { width: min(960px, calc(100% - 24px)); }
+  .moji-toolbar-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+  }
+  .moji-toolbar-row, .tiptap-toolbar[data-variant="fixed"] {
+    background: transparent;
+    min-height: 36px;
+  }
+
+  .moji-focus-divider { flex: none; height: 20px; width: 1px; margin: 0 4px; background: var(--moji-line); }
+  .moji-focus-action {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    gap: 6px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: .875rem;
+    white-space: nowrap;
+    svg { width: 18px; height: 18px; }
+    &:hover:enabled { background: var(--moji-hover); }
+    &:focus-visible { outline: 2px solid var(--moji-accent); outline-offset: -1px; }
+    &[aria-expanded="true"] { background: var(--moji-accentlight); color: var(--moji-onselected); }
+    &:disabled { color: var(--moji-sub); opacity: .6; }
+  }
+
+  ~ .simple-editor-wrapper .moji-version-stack { padding-bottom: 88px; }
+  @media (max-width: 620px) {
+    &[data-expanded="true"] {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      .moji-toolbar-row { order: -1; flex-basis: 100%; }
+    }
+    .moji-focus-action { padding-inline: 6px; }
+    .moji-focus-action span { display: none; }
+  }
+  @media print { display: none; }
+}
+
+// Reveal the final toolbar at its measured size. Width animation would repeatedly
+// swap compact and expanded actions, moving the tool under the pointer.
+@media screen and (prefers-reduced-motion: no-preference) {
+  .moji-focus-bar {
+    --moji-lift: 4px;
+    &[data-position="top"] { --moji-lift: -4px; }
+    &[data-expanded="false"] { animation: moji-float-in 135ms cubic-bezier(.2, 0, 0, 1); }
+    &[data-expanded="true"] { animation: moji-open-tools 175ms cubic-bezier(.2, 0, 0, 1); }
+    .moji-focus-action {
+      transition: background-color 110ms ease-out, color 110ms ease-out;
+      &:active:enabled { translate: 0 1px; }
+    }
+  }
+  @keyframes moji-float-in {
+    from { opacity: .55; translate: 0 var(--moji-lift); }
+  }
+  @keyframes moji-open-tools {
+    from { opacity: .65; clip-path: inset(0 max(0px, 50% - 108px) round 16px); }
+    to { opacity: 1; clip-path: inset(-24px -24px round 16px); }
+  }
+}

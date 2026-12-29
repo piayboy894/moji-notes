@@ -38,8 +38,11 @@ public partial class MainWindow
         if (!(RecordMotionOverride ?? SystemParameters.ClientAreaAnimation) || !inOverview || overviewGrid?.IsVisible != true || Body.Parent is not Grid owner || Body.ActualWidth < 100)
         { inOverview = false; VM.SelectedId = id; RenderWorkspace(); recordEntryCompletion = RevealSelectedRecord(center: true); return; }
 
+        // A fast reopen should start at the actual card, not a moving copy of the grid.
+        FinishReveal(overviewRoot!);
         LastRecordEntrySnapshotCount = 0;
         var source = CardPieces(overviewGrid, id).FirstOrDefault(p => p.Key == id);
+        // The transition and workspace share one solid base under translucent cards.
         var layer = new Canvas { Name = "RecordEntryLayer", Background = Ui.Resource("Bg"), ClipToBounds = true, IsHitTestVisible = false };
         Grid.SetRow(layer, Grid.GetRow(Body)); Panel.SetZIndex(layer, 20); owner.Children.Add(layer);
         var overviewPixels = CaptureEntryPixels(Body);
@@ -66,17 +69,24 @@ public partial class MainWindow
             var leftPixels = CaptureEntryPixels(left);
             // Keep the complete overview visible while preparing the single ready
             // editor frame. No final editor background is exposed in advance.
-            var editorFrame = await EditorEntryFrame(entry);
-            if (!CurrentEntry(entry) || editorFrame == null || overviewPixels == null || leftPixels == null) return;
+            var frame = await EditorEntryFrame(entry);
+            if (!CurrentEntry(entry) || frame == null || overviewPixels == null || leftPixels == null) return;
             var scene = new RecordEntryScene(overviewPixels, overviewBounds, leftPixels, BoundsInBody(left),
-                editorFrame, BoundsInBody(editorHost!), source?.Pixels, source?.Bounds, target?.Pixels, target?.Bounds,
-                Ui.Resource("Side"), Ui.Resource("Bg"), Ui.Resource("Line")) { Width = Body.ActualWidth, Height = Body.ActualHeight };
+                frame, BoundsInBody(editorHost!), source?.Pixels, source?.Bounds, target?.Pixels, target?.Bounds,
+                entry.Layer.Background, Ui.Resource("Bg"), Ui.Resource("FrostEdge")) { Width = Body.ActualWidth, Height = Body.ActualHeight };
             entry.Layer.Children.Clear(); entry.Layer.Children.Add(scene);
             scene.Measure(new Size(scene.Width, scene.Height)); scene.Arrange(new Rect(0, 0, scene.Width, scene.Height));
             RecordEntryPrepared?.Invoke(scene);
-            scene.BeginAnimation(RecordEntryScene.ProgressProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(360)));
+            // A single clock owns the handoff. Avoid blocking input on a second timer.
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(160 + scene.Width * .06, 200, 250));
+            var motion = new DoubleAnimation(0, 1, duration);
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            motion.Completed += (_, _) => finished.TrySetResult();
+            scene.BeginAnimation(RecordEntryScene.ProgressProperty, motion);
             RecordEntryStage?.Invoke("cards"); RecordEntryStage?.Invoke("editor");
-            await Task.Delay(380, token);
+            // A minimized or suspended window may stop receiving render ticks.
+            try { await finished.Task.WaitAsync(duration + TimeSpan.FromMilliseconds(120), token); }
+            catch (TimeoutException) { /* Reveal the live editor immediately. */ }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { AppDiagnostics.Write("record-entry", error.GetType().Name); }
@@ -123,7 +133,7 @@ public partial class MainWindow
         if (!CurrentEntry(entry)) throw new OperationCanceledException();
         if(sharedEditor!=null&&body==null)return null;
         editorHost!.UpdateLayout();
-        var canvas = new Canvas { Width = editorHost.ActualWidth, Height = editorHost.ActualHeight, ClipToBounds = true, Background = Ui.Resource("Panel") };
+        var canvas = new Canvas { Width = editorHost.ActualWidth, Height = editorHost.ActualHeight, ClipToBounds = true };
         if (CaptureEntryPixels(editorHost) is { } chrome) canvas.Children.Add(new Image { Source = chrome, Width = canvas.Width, Height = canvas.Height, Stretch = Stretch.Fill });
         if (body != null && recordBody != null)
         {

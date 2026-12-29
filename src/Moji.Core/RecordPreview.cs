@@ -7,6 +7,9 @@ namespace Moji.Core;
 // a 20 MB image attribute never becomes a DOM tree on the WPF input thread.
 public static class RecordPreview
 {
+    public static string ForList(Note note, NoteMode mode) =>
+        mode == NoteMode.Password ? "账号密码" : Text(note);
+
     public static string Text(Note note, int limit = 82)
     {
         var content = note.Content;

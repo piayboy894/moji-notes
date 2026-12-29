@@ -66,7 +66,10 @@ const DropdownMenuContent = React.forwardRef<
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
-      onCloseAutoFocus={(e) => e.preventDefault()}
+      onCloseAutoFocus={event => {
+        // Tiptap returns focus to the document on apply. Esc returns it to the trigger.
+        if (document.activeElement?.closest(".tiptap")) event.preventDefault()
+      }}
       className={cn("tiptap-dropdown-menu", className)}
       {...props}
     />

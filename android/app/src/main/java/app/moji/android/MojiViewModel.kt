@@ -19,7 +19,7 @@ data class AppState(
     val workspace: Workspace? = null, val loading: Boolean = true, val exists: Boolean = false,
     val busy: Boolean = false, val error: String = "", val saving: Boolean = false,
     val saveError: Boolean = false, val view: String = "home", val selectedId: String? = null,
-    val editorGeneration:Int=0, val editingCredentialId: String? = null, val search: String = "", val sort: String = "updated", val update: AndroidUpdate? = null,
+    val editorGeneration:Int=0, val editingCredentialId: String? = null, val search: String = "", val sort: String = "updated", val updateCheck: AndroidCheckResult? = null, val updateError: String? = null,
     val updateChecking: Boolean = false, val updateProgress: Float? = null, val downloadedApk: File? = null,
     val recordClipboardReady:Boolean=false,
     val needsMigration: Boolean = false, val textImport:TextImport? = null
@@ -215,6 +215,45 @@ class MojiViewModel(application: Application) : AndroidViewModel(application) {
         replaceData(GameSaves.capture(source), capturedEpoch); message("备份已读取")
     }
     fun localBackup():String=json.encodeToString(GameSaves.capture(mutable.value.workspace?:error("本机数据尚未打开")))
-    fun checkUpdate(notify: Boolean = true) = viewModelScope.launch { if (mutable.value.updateChecking) return@launch; mutable.update { it.copy(updateChecking = true) }; try { val update = updater.check(); mutable.update { it.copy(update = update) }; if (notify) message(if (update == null) "你已在使用最新版本" else "发现新版本 ${update.version}") } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (error: Exception) { if (notify) message(UserMessages.forError(error,"检查更新未完成，请稍后重试。")) } finally { mutable.update { it.copy(updateChecking = false) } } }
-    fun downloadUpdate() = viewModelScope.launch { val update = mutable.value.update ?: return@launch; mutable.update { it.copy(updateProgress = 0f) }; try { val file = updater.download(update) { progress -> mutable.update { it.copy(updateProgress = progress) } }; mutable.update { it.copy(downloadedApk = file) }; message("签名与 SHA-256 校验通过，可以安装") } catch (error: Exception) { message(UserMessages.forError(error,"更新下载失败")) } finally { mutable.update { it.copy(updateProgress = null) } } }
+    fun checkUpdate(notify: Boolean = true) = viewModelScope.launch {
+        val before = mutable.value
+        if (before.updateChecking || before.updateProgress != null) return@launch
+        mutable.update { it.copy(updateChecking = true, updateError = null) }
+        try {
+            val result = updater.check()
+            mutable.update { state ->
+                val verified = state.downloadedApk?.takeIf { it.isFile && state.updateCheck?.available == result.available }
+                state.copy(updateCheck = result, downloadedApk = verified)
+            }
+            if (notify) message(result.status)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            val reason = UserMessages.forError(error, "检查更新未完成，请稍后重试。")
+            mutable.update { it.copy(updateError = reason, updateCheck = it.updateCheck?.takeIf { _ -> it.downloadedApk != null }) }
+            if (notify) message(reason)
+        } finally {
+            mutable.update { it.copy(updateChecking = false) }
+        }
+    }
+
+    fun downloadUpdate() = viewModelScope.launch {
+        val state = mutable.value
+        val update = state.updateCheck?.available ?: return@launch
+        if (state.updateChecking || state.updateProgress != null || state.downloadedApk != null) return@launch
+        mutable.update { it.copy(updateProgress = 0f, updateError = null) }
+        try {
+            val file = updater.download(update) { progress -> mutable.update { it.copy(updateProgress = progress) } }
+            mutable.update { it.copy(downloadedApk = file) }
+            message("签名与 SHA-256 校验通过，可以安装")
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            val reason = UserMessages.forError(error, "更新下载失败")
+            mutable.update { it.copy(updateError = reason) }
+            message(reason)
+        } finally {
+            mutable.update { it.copy(updateProgress = null) }
+        }
+    }
 }

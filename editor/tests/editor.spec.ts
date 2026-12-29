@@ -2,6 +2,12 @@ import {test,expect,type Page} from '@playwright/test'
 const prefix='<!--moji:tiptap:1-->'
 async function load(page:Page,content='',variables:any[]=[]){await page.evaluate(({content,variables})=>{const w=window as any;w.MojiEditor.load({id:'test',content,variables,theme:'light',fontSize:16,shortcuts:{undo:'Ctrl+Z',redo:'Ctrl+Y'},defaults:{}})},{content,variables});await expect(page.getByRole('textbox',{name:'笔记正文'})).toBeVisible()}
 async function js(page:Page,script:string){return page.evaluate(s=>(0,eval)(s),script)}
+async function format(page: Page, name: string) {
+  const button = page.getByRole('button', { name, exact: true })
+  if (!await button.isVisible()) await page.getByRole('button', { name: '更多格式' }).click()
+  await button.click()
+  await expect(page.getByRole('dialog', { name: '更多格式' })).toBeHidden()
+}
 async function html(page:Page){return js(page,'window.MojiEditor.editor.getHTML()')}
 test.beforeEach(async({page})=>{await page.addInitScript(()=>{(window as any).nativeMessages=[];(window as any).MojiNative={postMessage:(m:string)=>(window as any).nativeMessages.push(JSON.parse(m))}});await page.goto('/');await page.waitForFunction(()=>!!(window as any).MojiEditor?.editor);await load(page)})
 test('quote exits by Enter and Backspace without leaving paragraph indentation',async({page})=>{
@@ -58,10 +64,10 @@ test('old archive text stays literal, composition commits Chinese without creati
 test('toolbar stays visible after loading, scroll and window resize',async({page})=>{const bar=page.getByRole('toolbar');await expect(bar).toBeInViewport();await js(page,"window.MojiEditor.editor.commands.insertContent('<p>正文</p>'.repeat(100))");await js(page,"window.MojiEditor.editor.chain().focus('end').run()");await expect(bar).toBeInViewport();await page.setViewportSize({width:360,height:420});await expect(bar).toBeInViewport()})
 test('official toolbar toggles lists, quotation, code and alignment back to ordinary text',async({page})=>{
  const body=page.getByRole('textbox',{name:'笔记正文'});await body.click();await page.keyboard.insertText('Toolbar text');
- for(const label of ['引用','代码块']){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('button',{name:label,exact:true}).click();expect(await html(page)).not.toContain(label==='引用'?'<blockquote>':'<pre>')}
+ for(const label of ['引用','代码块']){await format(page,label);await format(page,label);expect(await html(page)).not.toContain(label==='引用'?'<blockquote>':'<pre>')}
  for(const label of ['项目列表','编号列表','待办事项']){await page.getByRole('button',{name:'列表',exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();await page.getByRole('button',{name:'列表',exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();expect(await html(page)).not.toMatch(/<(ul|ol)/)}
- await page.getByRole('button',{name:'居中',exact:true}).click();expect(await html(page)).toContain('text-align: center');await page.getByRole('button',{name:'左对齐',exact:true}).click();
- await body.press('Control+a');for(const label of ['加粗','斜体','下划线','删除线'])await page.getByRole('button',{name:label,exact:true}).click();const text=await html(page);for(const tag of ['strong','em','u','s'])expect(text).toContain('<'+tag+'>');
+ await format(page,'居中');expect(await html(page)).toContain('text-align: center');await format(page,'左对齐');
+ await body.press('Control+a');for(const label of ['加粗','斜体','下划线','删除线'])await format(page,label);const text=await html(page);for(const tag of ['strong','em','u','s'])expect(text).toContain('<'+tag+'>');
 })
 
 test('canceling image selection leaves the document unchanged',async({page})=>{await page.getByRole('textbox',{name:'笔记正文'}).click();await page.keyboard.insertText('保留正文');const before=await html(page);const picking=page.waitForEvent('filechooser');await page.getByRole('button',{name:'插入图片',exact:true}).click();await (await picking).setFiles([]);expect(await html(page)).toBe(before)})
@@ -83,10 +89,11 @@ test.describe('older Android WebView committed input',()=>{
  })
 })
 
-test('all toolbar controls exist before body focus and stay in place across activation and document switches',async({page})=>{
+test('primary toolbar controls exist before body focus and stay in place across activation and document switches',async({page})=>{
  const bar=page.getByRole('toolbar');const buttons=bar.locator('button');
- await expect(buttons).toHaveCount(20);
+ await expect(bar.getByRole('button',{name:'更多格式'})).toBeEnabled();
  const labels=await buttons.evaluateAll(items=>items.map(e=>e.getAttribute('aria-label')));
+ expect(labels).toEqual(expect.arrayContaining(['标题','加粗','列表','引用','插入图片','更多格式','撤销']));
  expect(await js(page,"document.activeElement===window.MojiEditor.editor.view.dom")).toBe(false);
  await expect(bar.getByRole('button',{name:'加粗',exact:true})).toBeEnabled();
  await expect(bar.getByRole('button',{name:'引用',exact:true})).toBeEnabled();
@@ -95,12 +102,12 @@ test('all toolbar controls exist before body focus and stay in place across acti
  await bar.getByRole('button',{name:'引用',exact:true}).click();
  expect(await html(page)).toContain('<blockquote>');
  await js(page,'window.MojiEditor.deactivate()');
- await expect(buttons).toHaveCount(20);await expect(bar.getByRole('button',{name:'加粗',exact:true})).toBeDisabled();
+ await expect(buttons).toHaveCount(labels.length);await expect(bar.getByRole('button',{name:'加粗',exact:true})).toBeDisabled();
  await js(page,'window.MojiEditor.activate()');
  await expect(bar.getByRole('button',{name:'加粗',exact:true})).toBeEnabled();
  await js(page,"window.MojiEditor.editor.commands.blur()");
  await load(page,prefix+'<p>另一条记录</p>');
- await expect(buttons).toHaveCount(20);expect(await buttons.evaluateAll(items=>items.map(e=>e.getAttribute('aria-label')))).toEqual(labels);
+ await expect(buttons).toHaveCount(labels.length);expect(await buttons.evaluateAll(items=>items.map(e=>e.getAttribute('aria-label')))).toEqual(labels);
  await expect(bar.getByRole('button',{name:'撤销',exact:true})).toBeDisabled();
  await expect(bar.getByRole('button',{name:'插入图片',exact:true})).toBeEnabled();
 })
@@ -110,8 +117,32 @@ test('startup page uses requested background before a document is opened and rep
  await page.waitForFunction(()=>(window as any).nativeMessages?.some((m:any)=>m.type==='ready'));
  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(29, 31, 35)');
  expect(await js(page,'window.MojiEditor.recordId')).toBeUndefined();
- await expect(page.getByRole('toolbar').locator('button')).toHaveCount(20);
+ await expect(page.getByRole('toolbar').getByRole('button',{name:'更多格式'})).toBeDisabled();
  await expect(page.getByRole('button',{name:'加粗',exact:true})).toBeDisabled();
  await load(page,prefix+'<p>第一次打开</p>');await expect(page.getByRole('button',{name:'加粗',exact:true})).toBeEnabled();
  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(255, 255, 255)');
+})
+
+test('keyboard users can open more formats, clear styles and resume writing without losing links', async ({ page }) => {
+  await load(page, prefix + '<p><a href="https://example.com"><strong>保留链接</strong></a></p>')
+  const body = page.getByRole('textbox', { name: '笔记正文' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await body.press('Control+a')
+  const before = await html(page)
+  await page.keyboard.press('Alt+F10')
+  await expect(button('标题')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(button('加粗')).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(button('更多格式')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: '更多格式' })).toBeVisible()
+  await page.keyboard.press('End')
+  await expect(button('清除文字样式')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(body).toBeFocused()
+  await expect(body.locator('strong')).toHaveCount(0)
+  await expect(body.locator('a')).toHaveText('保留链接')
+  await page.keyboard.press('Control+z')
+  expect(await html(page)).toBe(before)
 })

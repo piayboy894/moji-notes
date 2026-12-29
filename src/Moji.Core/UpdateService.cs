@@ -7,12 +7,25 @@ namespace Moji.Core;
 public record UpdateAsset(long Id, string Name, string BrowserDownloadUrl, long Size);
 public record ReleaseInfo(string TagName, bool Draft, bool Prerelease, string HtmlUrl, List<UpdateAsset> Assets);
 public record UpdatePackage(Version Version, UpdateAsset Asset, UpdateAsset Checksums, string ReleaseUrl, string? Sha256 = null);
+// Keep the published version visible even if the installed build is equal or newer.
+// Preview builds may move to the stable release of their own version, never to an older one.
+public sealed record UpdateCheckResult(Version Current, bool IsPreview, UpdatePackage? Published)
+{
+    public UpdatePackage? Available => Published is { } release &&
+        (release.Version > Current || (IsPreview && release.Version == Current)) ? release : null;
+}
+
 public sealed class UpdateService
 {
     private const string Repository = "piayboy894/moji-notes";
     private readonly HttpClient http;
     public UpdateService(HttpClient? client = null) { http = client ?? new HttpClient { Timeout = TimeSpan.FromMinutes(15) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("Moji-Notes/1.0"); }
-    public Task<UpdatePackage?> CheckAsync(Version current, string arch, CancellationToken cancellation = default) => UpdateDiscovery.Check(http, current, arch, cancellation);
+    public async Task<UpdateCheckResult> InspectAsync(Version current, string arch, bool isPreview, CancellationToken cancellation = default)
+        => new(current, isPreview, await UpdateDiscovery.Latest(http, arch, cancellation));
+
+    public async Task<UpdatePackage?> CheckAsync(Version current, string arch, CancellationToken cancellation = default)
+        => (await InspectAsync(current, arch, false, cancellation)).Available;
+
     private static Uri AssetUri(UpdateAsset asset)
     { var uri = new Uri(asset.BrowserDownloadUrl); if (uri.Scheme != "https" || uri.Host != "github.com" || !uri.AbsolutePath.StartsWith($"/{Repository}/releases/download/", StringComparison.Ordinal)) throw new InvalidDataException("更新来源不受信任"); return uri; }
     public async Task<string> DownloadAsync(UpdatePackage package, string directory, IProgress<double>? progress = null, CancellationToken cancellation = default)

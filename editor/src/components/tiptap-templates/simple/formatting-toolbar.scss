@@ -1,0 +1,144 @@
+.moji-toolbar-row {
+  flex: none;
+  min-width: 0;
+  background: var(--tt-toolbar-bg-color);
+  position: relative;
+  z-index: 2;
+  // Stay in the layout so arrow-key navigation and IME composition cannot
+  // position a caret under the controls. Only scrolled text casts a shadow.
+  transition: box-shadow 140ms ease;
+
+  .tiptap-toolbar[data-variant="fixed"] {
+    width: 100%;
+    gap: 2px;
+    min-height: 40px;
+    padding: 0 calc(var(--moji-content-inset, 28px) - 9px);
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
+    .tiptap-button {
+      height: 36px;
+      min-width: 36px;
+      padding-inline: 8px;
+      font-size: .85rem;
+    }
+    .moji-text-level {
+      min-width: 76px;
+      justify-content: space-between;
+      background-color: var(--moji-soft);
+      border-radius: 10px;
+      padding-inline: 12px 8px;
+      color: var(--moji-ink);
+    }
+    .tiptap-separator { height: 17px; margin-inline: 6px; background: var(--moji-line); }
+    .moji-toolbar-spacer { flex: auto; }
+
+    &[data-compact="true"] {
+      padding-inline: 5px;
+      gap: 0;
+      min-height: 46px;
+      .tiptap-separator, .moji-toolbar-spacer { display: none; }
+      .tiptap-button {
+        flex: 1 1 40px;
+        min-width: 31px;
+        height: 40px;
+        padding-inline: 4px;
+      }
+      .moji-text-level {
+        flex: 0 0 64px;
+        padding-inline: 7px;
+        height: 35px;
+        font-size: .8125rem;
+      }
+      .tiptap-button-icon { width: 18px; height: 18px; }
+    }
+  }
+}
+
+.moji-focus-bar .moji-toolbar-row .tiptap-toolbar[data-variant="fixed"] {
+  padding-inline: 3px;
+  min-height: 36px;
+  background: transparent;
+}
+
+.moji-toolbar-row, .moji-more-formats, .tiptap-dropdown-menu, .tiptap-popover {
+  .tiptap-button {
+    border-radius: 9px;
+    --tt-button-hover-bg-color: var(--moji-hover);
+    --tt-button-default-icon-color: var(--moji-sub);
+    --tt-button-default-text-color: var(--moji-ink);
+    --tt-button-active-icon-color: var(--moji-onselected);
+    --tt-button-active-text-color: var(--moji-onselected);
+    --tt-button-active-bg-color: var(--moji-accentlight);
+    --tt-button-active-hover-bg-color: var(--moji-accentlight);
+    &:disabled { opacity: .44; }
+    &[aria-expanded="true"] {
+      color: var(--moji-onselected);
+      background: var(--moji-accentlight);
+      .tiptap-button-icon { color: inherit; }
+    }
+    &:active:enabled { transform: translateY(1px); }
+    &:focus-visible { outline: 2px solid var(--moji-accent); outline-offset: -2px; }
+  }
+}
+
+.tiptap-dropdown-menu .tiptap-card, .tiptap-popover .tiptap-card, .moji-more-formats {
+  background: var(--moji-raised);
+  color: var(--moji-ink);
+  border: 1px solid var(--moji-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #00000012, 0 2px 6px #0000000c;
+  max-width: calc(100vw - 16px);
+}
+.moji-link-card {
+  width: min(350px, calc(100vw - 16px));
+  .tiptap-card-body { width: 100%; }
+  .tiptap-card-item-group { min-width: 0; }
+  .tiptap-input-group { min-width: 0; flex: auto; }
+  .tiptap-input { background: var(--moji-soft); }
+  .tiptap-input:focus { box-shadow: inset 0 0 0 1px var(--moji-accent); }
+}
+.tiptap-dropdown-menu .tiptap-button {
+  min-width: 136px;
+  height: 36px;
+  gap: 9px;
+}
+
+.moji-more-formats {
+  width: min(266px, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+
+  section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    border-bottom: 1px solid var(--moji-line);
+    padding-bottom: 6px;
+    margin-bottom: 5px;
+  }
+  h3 {
+    grid-column: 1 / -1;
+    font-size: .75rem;
+    font-weight: 500;
+    color: var(--moji-sub);
+    padding: 5px 9px;
+  }
+  .tiptap-button {
+    justify-content: flex-start;
+    gap: 8px;
+    height: 36px;
+    padding-inline: 9px;
+    .tiptap-button-text { padding: 0; }
+  }
+  > .tiptap-button { width: 100%; }
+}
+
+@media (pointer: coarse) {
+  .tiptap-dropdown-menu .tiptap-button, .moji-more-formats .tiptap-button { height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tiptap-dropdown-menu, .tiptap-popover { animation: none !important; }
+}

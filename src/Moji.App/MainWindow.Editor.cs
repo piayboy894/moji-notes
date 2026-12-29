@@ -14,8 +14,11 @@ public partial class MainWindow
 {
     private Grid? workspaceRoot, recordBody;
     private DockPanel? recordSurface;
-    private TextBlock? listHeading, trashCount, recordBook;
-    private StackPanel? trashActions, variableActions;
+    private const double RecordPaneWidth = 264;
+    private DockPanel? recordListPane;
+    private StackPanel? recordActions;
+    private TextBlock? recordEmpty, trashCount, recordBook;
+    private StackPanel? trashActions;
     private Button? clearTrashButton, recordFavorite, convertVariable;
     private TextBox? recordTitle,recordSearch;
     private ComboBox? recordSort;
@@ -29,17 +32,67 @@ public partial class MainWindow
     private Task editorTransition=Task.CompletedTask;
     private void RenderWorkspace()
     {
-        if(workspaceRoot!=null){refreshingNotes=true;try{if(recordSearch!.Text!=VM.Search)recordSearch.Text=VM.Search;recordSort!.SelectedIndex=VM.Sort=="created"?1:VM.Sort=="name"?2:0;}finally{refreshingNotes=false;}workspaceRoot.ColumnDefinitions[0].Width=new GridLength(focusMode?0:285);Body.Content=workspaceRoot;listHeading!.Text=ViewTitle();UpdateTrashActions();RefreshNoteList();return;}
-        var root=new Grid();workspaceRoot=root;root.ColumnDefinitions.Add(new(){Width=new GridLength(focusMode?0:285)});root.ColumnDefinitions.Add(new(){Width=new GridLength(5)});root.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var left=new DockPanel{Background=Ui.Resource("Side")};left.SetResourceReference(Panel.BackgroundProperty,"Side");root.Children.Add(left);
-        var header=new StackPanel{Margin=new Thickness(18,22,18,12)};var title=new DockPanel();listHeading=Ui.Text(ViewTitle(),18,null,true);title.Children.Add(listHeading);header.Children.Add(title);
-        var search=Ui.Input(VM.Search,"搜索记录");recordSearch=search;search.Name="RecordSearch";search.Padding=new Thickness(34,10,12,10);search.FontSize=13;search.TextChanged+=(_,_)=>{if(refreshingNotes)return;VM.Search=search.Text;RefreshNoteList();};var searchRow=new Grid{Margin=new Thickness(0,16,0,10)};searchRow.Children.Add(search);searchRow.Children.Add(new NativeIcon{Kind="Search",Width=17,Height=17,Foreground=Ui.Resource("Sub"),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0),IsHitTestVisible=false});header.Children.Add(searchRow);
-        var sort=new ComboBox{Name="RecordSort",ItemsSource=new[]{"最近编辑","创建时间","名称顺序"},SelectedIndex=VM.Sort=="created"?1:VM.Sort=="name"?2:0,FontSize=12,MinWidth=120};recordSort=sort;sort.SelectionChanged+=(_,_)=>{if(refreshingNotes)return;VM.Sort=sort.SelectedIndex==1?"created":sort.SelectedIndex==2?"name":"updated";RefreshNoteList();};
+        UpdateWorkspaceChrome();
+        if(workspaceRoot!=null){refreshingNotes=true;try{if(recordSearch!.Text!=VM.Search)recordSearch.Text=VM.Search;recordSort!.SelectedIndex=VM.Sort=="created"?1:VM.Sort=="name"?2:0;}finally{refreshingNotes=false;}Body.Content=workspaceRoot;UpdateTrashActions();RefreshNoteList();return;}
+        var root=new Grid();workspaceRoot=root;root.ColumnDefinitions.Add(new(){Width=GridLength.Auto});root.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        var left = recordListPane = new DockPanel { Width = RecordPaneWidth };
+        left.SetResourceReference(Panel.BackgroundProperty, "Bg");
+        root.Children.Add(left);
+        editorHost = new ContentControl();
+        Grid.SetColumn(editorHost, 1);
+        root.Children.Add(editorHost);
+        UpdateWorkspaceChrome();
+        var header=new StackPanel{Margin=new Thickness(14,0,14,4)};
+        var search=recordSearch=Ui.Input(VM.Search,"筛选记录");
+        search.Name="RecordSearch";
+        search.Padding=new Thickness(34,7,32,7);
+        search.Height=36;
+        search.FontSize=13;
+        search.ToolTip="筛选当前列表";
+        search.BorderBrush=Brushes.Transparent;
+        search.SetResourceReference(Control.BackgroundProperty,"FrostRule");
+        System.Windows.Automation.AutomationProperties.SetName(search,"筛选记录");
+        var clear = Ui.Icon("Close",search.Clear,"清除筛选");
+        clear.HorizontalAlignment=HorizontalAlignment.Right;
+        clear.MinWidth=clear.MinHeight=28;
+        clear.Padding=new Thickness(5);
+        clear.Margin=new Thickness(0,0,4,0);
+        clear.Focusable=false;
+        void UpdateClear() => clear.Visibility=search.Text.Length==0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateClear();
+        search.TextChanged+=(_,_)=>{
+            UpdateClear();
+            if(refreshingNotes)return;
+            VM.Search=search.Text;
+            RefreshNoteList(filterOnly:true);
+        };
+        search.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape) { search.Clear(); FocusRecordBody(); e.Handled=true; }
+            else if(e.Key is Key.Down or Key.Enter && noteRows.Count>0 && !selectingRecords)
+            {
+                e.Handled=true;
+                noteList!.SelectedItem=noteRows[0];
+                noteList.ScrollIntoView(noteRows[0]);
+                if(e.Key==Key.Enter) _ = FocusOpenedRecord(noteRows[0].Note.Id);
+                else
+                {
+                    noteList.UpdateLayout();
+                    (noteList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+                }
+            }
+        };
+        var searchRow=new Grid{Margin=new Thickness(0,0,0,6)};
+        searchRow.Children.Add(search);
+        searchRow.Children.Add(new NativeIcon{Kind="Search",Width=17,Height=17,Foreground=Ui.Resource("Sub"),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0),IsHitTestVisible=false});
+        searchRow.Children.Add(clear);
+        header.Children.Add(searchRow);
+        var sort=new ComboBox{Name="RecordSort",ItemsSource=new[]{"最近编辑","创建时间","名称顺序"},SelectedIndex=VM.Sort=="created"?1:VM.Sort=="name"?2:0,FontSize=12,MinWidth=120,Width=124,HorizontalAlignment=HorizontalAlignment.Left};sort.Background=Brushes.Transparent;sort.BorderBrush=Brushes.Transparent;recordSort=sort;sort.SelectionChanged+=(_,_)=>{if(refreshingNotes)return;VM.Sort=sort.SelectedIndex==1?"created":sort.SelectedIndex==2?"name":"updated";RefreshNoteList(filterOnly:true);_ = RevealSelectedRecord();};
         var tools=new Grid();recordTools=tools;tools.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});tools.ColumnDefinitions.Add(new(){Width=GridLength.Auto});tools.Children.Add(sort);
-        var select=Ui.Small("选择",()=>SetRecordSelection(true));select.Name="SelectRecords";select.Margin=new Thickness(8,0,0,0);Grid.SetColumn(select,1);tools.Children.Add(select);header.Children.Add(tools);
+        var select=Ui.Small("选择",()=>SetRecordSelection(true));select.Name="SelectRecords";select.Style=(Style)FindResource("IconButton");select.Margin=new Thickness(8,0,0,0);Grid.SetColumn(select,1);tools.Children.Add(select);header.Children.Add(tools);
         recordSelectionCount=Ui.Text("已选 0",11);recordSelectAll=Ui.Small("全选",()=>{if(noteList==null)return;if(noteList.SelectedItems.Count==noteRows.Count)noteList.UnselectAll();else noteList.SelectAll();});recordSelectAll.Name="SelectAllRecords";recordSelectionDelete=Ui.Small("删除",DeleteSelection);recordSelectionDelete.Name="DeleteSelectedRecords";recordSelectionDelete.SetResourceReference(Control.ForegroundProperty,"Danger");var cancel=Ui.Small("取消",()=>SetRecordSelection(false));cancel.Name="CancelRecordSelection";var bar=new DockPanel();var batchActions=Ui.Row(recordSelectAll,recordSelectionDelete,cancel);DockPanel.SetDock(batchActions,Dock.Right);bar.Children.Add(batchActions);bar.Children.Add(recordSelectionCount);recordSelectionTools=Ui.Stack(bar);recordSelectionTools.Visibility=Visibility.Collapsed;header.Children.Add(recordSelectionTools);
         trashCount=Ui.Text("",12);trashCount.Foreground=Ui.Resource("Sub");clearTrashButton=Ui.Button("清空回收站",EmptyTrash);clearTrashButton.Name="EmptyTrash";clearTrashButton.Style=(Style)FindResource("QuietDangerButton");clearTrashButton.FontSize=12;clearTrashButton.Padding=new Thickness(8,6,8,6);clearTrashButton.MinHeight=32;var trashRow=new DockPanel();DockPanel.SetDock(clearTrashButton,Dock.Right);trashRow.Children.Add(clearTrashButton);trashRow.Children.Add(trashCount);trashActions=Ui.Stack(trashRow);trashActions.Margin=new Thickness(0,12,0,0);header.Children.Add(trashActions);UpdateTrashActions();DockPanel.SetDock(header,Dock.Top);left.Children.Add(header);
-        noteList=new ListBox{Name="RecordList",SelectionMode=SelectionMode.Extended,ItemsSource=noteRows,Margin=new Thickness(3,0,3,9)};
+        noteList=new ListBox{Name="RecordList",SelectionMode=SelectionMode.Extended,ItemsSource=noteRows,Margin=new Thickness(6,0,6,8)};
+        noteList.ItemContainerStyle = (Style)FindResource("ReadingRow");
         noteList.SetValue(ScrollViewer.CanContentScrollProperty,true);
         VirtualizingPanel.SetIsVirtualizing(noteList,true);
         VirtualizingPanel.SetScrollUnit(noteList,ScrollUnit.Pixel);
@@ -49,8 +102,8 @@ public partial class MainWindow
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:Moji.App;assembly=Moji.Notes" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <CheckBox Name="RecordCheckbox" IsChecked="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=TwoWay}" AutomationProperties.Name="选择记录" Margin="0,0,10,0" VerticalAlignment="Top"><CheckBox.Style><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Setter Property="Visibility" Value="Collapsed"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Border x:Name="box" Width="20" Height="20" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="5"><Path x:Name="tick" Visibility="Collapsed" Data="M 3 9 L 7 13 L 15 4" Stroke="{DynamicResource RecordSelected}" StrokeThickness="1.8"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource RecordSelectedInk}"/><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource RecordSelectedInk}"/><Setter TargetName="tick" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter><Style.Triggers><DataTrigger Binding="{Binding IsSelecting}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></CheckBox.Style></CheckBox>
-            <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/><TextBlock Text="{Binding Snippet}" FontSize="12" TextWrapping="Wrap" MaxHeight="40" Margin="0,8,0,0" Style="{StaticResource RecordSecondary}"/>
-              <DockPanel Margin="0,6,0,0"><Button Name="RecordPin" Style="{StaticResource RecordPinButton}" DockPanel.Dock="Right" Tag="{Binding}" ToolTip="{Binding PinLabel}" AutomationProperties.Name="{Binding PinLabel}" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="5" Margin="4,0,0,0" BorderThickness="0" Focusable="False"><local:NativeIcon Kind="{Binding PinIcon}" Width="17" Height="17" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Button><TextBlock Text="{Binding Meta}" FontSize="10" VerticalAlignment="Center" Style="{StaticResource RecordSecondary}"/></DockPanel>
+            <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/><TextBlock Text="{Binding Snippet}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Style="{StaticResource ReadingMeta}"/>
+              <DockPanel Margin="0,2,0,0"><Button Name="RecordPin" Style="{StaticResource RecordPinButton}" DockPanel.Dock="Right" Tag="{Binding}" ToolTip="{Binding PinLabel}" AutomationProperties.Name="{Binding PinLabel}" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="5" Margin="4,0,0,0" BorderThickness="0" Focusable="False"><local:NativeIcon Kind="{Binding PinIcon}" Width="17" Height="17" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Button><TextBlock Text="{Binding Meta}" FontSize="12" VerticalAlignment="Center" Style="{StaticResource ReadingMeta}"/></DockPanel>
             </StackPanel>
           </Grid>
           <DataTemplate.Triggers><DataTrigger Binding="{Binding IsSelecting}" Value="True"><Setter TargetName="RecordPin" Property="Visibility" Value="Collapsed"/></DataTrigger></DataTemplate.Triggers>
@@ -61,8 +114,19 @@ public partial class MainWindow
         noteList.SelectionChanged+=(_,_)=>{if(refreshingNotes||inOverview)return;if(selectingRecords){UpdateRecordSelectionUi();return;}if(noteList.SelectedItem is NoteRow row){if(VM.SelectedId!=row.Note.Id)editingCredentialId="";VM.SelectedId=row.Note.Id;RenderEditor(row.Note);}};
         noteList.PreviewMouseRightButtonDown+=(_,e)=>{var source=e.OriginalSource as DependencyObject;while(source!=null&&source is not ListBoxItem)source=VisualTreeHelper.GetParent(source);if(source is ListBoxItem item&&!item.IsSelected){noteList.SelectedItem=item.DataContext;item.Focus();}};
         AttachRecordDrag(noteList);
-        noteList.ContextMenu=new ContextMenu();noteList.ContextMenuOpening+=(_,_)=>noteList.ContextMenu=BuildListMenu();left.Children.Add(noteList);
-        editorHost=new ContentControl();Grid.SetColumn(editorHost,2);root.Children.Add(editorHost);Body.Content=root;RefreshNoteList();
+        noteList.ContextMenu=new ContextMenu();noteList.ContextMenuOpening+=(_,_)=>noteList.ContextMenu=BuildListMenu();noteList.PreviewKeyDown+=(_,e)=>{
+            if (selectingRecords || FromButton(e.OriginalSource as DependencyObject)) return;
+            if (e.Key == Key.Enter && noteList.SelectedItem is NoteRow row) { e.Handled=true; _=FocusOpenedRecord(row.Note.Id); }
+        };
+        var results = new Grid();
+        results.Children.Add(noteList);
+        recordEmpty=Ui.Text("",13,"Sub");
+        recordEmpty.Margin=new Thickness(22,28,22,0);
+        recordEmpty.VerticalAlignment=VerticalAlignment.Top;
+        recordEmpty.HorizontalAlignment=HorizontalAlignment.Center;
+        results.Children.Add(recordEmpty);
+        left.Children.Add(results);
+        Body.Content=root;RefreshNoteList();
     }
     private void SetRecordSelection(bool active)
     {
@@ -75,18 +139,100 @@ public partial class MainWindow
         if(recordTools==null||recordSelectionTools==null||noteList==null)return;recordTools.Visibility=selectingRecords?Visibility.Collapsed:Visibility.Visible;recordSelectionTools.Visibility=selectingRecords?Visibility.Visible:Visibility.Collapsed;recordSelectionCount!.Text="已选 "+noteList.SelectedItems.Count;recordSelectionDelete!.IsEnabled=noteList.SelectedItems.Count>0;recordSelectAll!.Content=noteList.SelectedItems.Count>0&&noteList.SelectedItems.Count==noteRows.Count?"取消全选":"全选";
     }
     private void UpdateTrashActions(){if(trashActions==null)return;var count=VM.State!.Notes.Count(n=>n.DeletedAt!=null&&n.PurgedAt==null);trashActions.Visibility=VM.View=="trash"?Visibility.Visible:Visibility.Collapsed;trashCount!.Text=$"{count} 条记录";clearTrashButton!.IsEnabled=count>0;}
-    private void RefreshNoteList()
+    private async Task FocusOpenedRecord(string id)
     {
-        if(inOverview){RefreshOverview();return;}if(noteList==null||refreshingNotes)return;var selected=VM.SelectedId;var batch=selectingRecords?SelectedIds().ToHashSet():[];NoteRow? row;
-        refreshingNotes=true;try{var existing=noteRows.ToDictionary(r=>r.Note.Id);noteRows.Clear();foreach(var n in VM.Filtered()){var added=existing.TryGetValue(n.Id,out var old)?old:new NoteRow(n);if(!ReferenceEquals(added.Note,n))added.Replace(n);added.SetSelecting(selectingRecords);noteRows.Add(added);}row=noteRows.FirstOrDefault(n=>n.Note.Id==selected)??noteRows.FirstOrDefault();if(selectingRecords){foreach(var item in noteRows.Where(r=>batch.Contains(r.Note.Id)))noteList.SelectedItems.Add(item);}else noteList.SelectedItem=row;}finally{refreshingNotes=false;}
-        UpdateRecordSelectionUi();if(selectingRecords)return;
-        if(row!=null){var reveal=renderedId!=row.Note.Id;if(VM.SelectedId!=row.Note.Id)editingCredentialId="";VM.SelectedId=row.Note.Id;RenderEditor(row.Note);if(reveal)_ = RevealSelectedRecord();}else{VM.SelectedId="";renderedId="";recordContext="";titleBox=null;sharedEditor?.Deactivate();sharedEditor=null;ParkEditor();editorHost!.Content=new Border{Background=Ui.Resource("Panel"),Child=Ui.Spaced(Ui.Stack(Ui.Text("暂无记录",20)),new Thickness(40,70,40,30))};}
+        try
+        {
+            await editorTransition;
+            if (VM.SelectedId != id || !IsDetail) return;
+            if (sharedEditor != null) await sharedEditor.Command("focus");
+            else titleBox?.Focus();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { AppDiagnostics.Write("focus-record",error.GetType().Name); }
+    }
+    // The overview and detail list reuse the same rows. Classify the preview
+    // by notebook, never by which credential fields happen to be filled out.
+    private void PopulateRows(List<Note> notes)
+    {
+        var existing = noteRows.ToDictionary(row => row.Note.Id);
+        var modes = VM.State!.Notebooks.ToDictionary(b => b.Id, b => b.Mode);
+        noteRows.Clear();
+        foreach (var note in notes)
+        {
+            var mode = modes[note.NotebookId];
+            if (!existing.TryGetValue(note.Id, out var row) || row.Mode != mode)
+                row = new NoteRow(note, mode);
+            else if (!ReferenceEquals(row.Note, note)) row.Replace(note);
+            row.SetSelecting(selectingRecords);
+            noteRows.Add(row);
+        }
+    }
+
+    private void RefreshNoteList(bool filterOnly=false)
+    {
+        if (VM.View == "home") { RenderDashboard(); return; }
+        if (inOverview) { RefreshOverview(); return; }
+        if (noteList == null || refreshingNotes) return;
+        var selected = VM.SelectedId;
+        var batch = selectingRecords ? SelectedIds().ToHashSet() : [];
+        NoteRow? row;
+        refreshingNotes = true;
+        try
+        {
+            PopulateRows(VM.Filtered().ToList());
+            row = noteRows.FirstOrDefault(n => n.Note.Id == selected) ?? (filterOnly ? null : noteRows.FirstOrDefault());
+            if (selectingRecords)
+            {
+                foreach (var item in noteRows.Where(r => batch.Contains(r.Note.Id))) noteList.SelectedItems.Add(item);
+            }
+            else noteList.SelectedItem = row;
+        }
+        finally { refreshingNotes = false; }
+        recordEmpty!.Text=string.IsNullOrWhiteSpace(VM.Search)?"暂无记录":"没有匹配的记录，清除筛选后重试";
+        recordEmpty.Visibility=noteRows.Count==0?Visibility.Visible:Visibility.Collapsed;
+        UpdateRecordSelectionUi();
+        // A filter changes the list only. Retain the working document until the
+        // user explicitly chooses another result, including on zero matches.
+        if(selectingRecords || (filterOnly && selected.Length>0))return;
+        if (row != null)
+        {
+            bool reveal = renderedId != row.Note.Id;
+            if (VM.SelectedId != row.Note.Id) editingCredentialId = "";
+            VM.SelectedId = row.Note.Id;
+            RenderEditor(row.Note);
+            if (reveal) _ = RevealSelectedRecord();
+            return;
+        }
+
+        // After deleting or archiving the last match, the next action must
+        // remain reachable even if the record list was manually collapsed.
+        ExitFocus();
+        editorRequest++;
+        VM.SelectedId = renderedId = recordContext = "";
+        titleBox = null;
+        sharedEditor?.Deactivate();
+        sharedEditor = null;
+        ParkEditor();
+        var filtered = !string.IsNullOrWhiteSpace(VM.Search);
+        SetDocumentHeading();
+        var heading = Ui.Text(filtered ? "没有匹配的记录" : "暂无记录", 18, bold: true);
+        heading.TextAlignment = TextAlignment.Center;
+        var next = filtered ? Ui.Button("清除筛选", recordSearch!.Clear)
+            : CanCreateRecord ? Ui.Button("新建记录", AddNote, true)
+            : Ui.Button("返回卡片网格", ReturnToOverview);
+        next.HorizontalAlignment = HorizontalAlignment.Center;
+        next.Margin = new Thickness(0,16,0,0);
+        var empty = Ui.Stack(heading, next);
+        empty.VerticalAlignment = VerticalAlignment.Center;
+        editorHost!.Content = new Border { Background=Ui.Resource("Panel"), Child=empty };
     }
     public void RenderEditor(Note note)=>editorTransition=RenderEditorCore(note);
     private async Task RenderEditorCore(Note note)
     {
         if(overviewEntry is {} entry && entry.Id!=note.Id)CancelOverviewEntry();
         if(editorHost==null)return;
+        if (renderedId != note.Id || VM.View == "trash") ExitFocus();
         var request=++editorRequest;var previous=sharedEditor;
         var targetBook=VM.State!.Notebooks.First(b=>b.Id==note.NotebookId);
         // Native input belongs to the new record immediately, even while the
@@ -111,33 +257,121 @@ public partial class MainWindow
             if(overviewEntry==null&&!ReferenceEquals(editor.Parent,recordBody)){if(editor.Parent is Panel parent)parent.Children.Remove(editor);recordBody!.Children.Add(editor);}
         }catch(OperationCanceledException){}catch(Exception){if(request==editorRequest){if(editor.Parent is Panel parent)parent.Children.Remove(editor);recordBody!.Children.Clear();recordBody.Children.Add(editor);Toast("编辑器未能加载，请重试");}}
     }
+    private static TextBox CreateRecordTitle(string value)
+    {
+        var title = Ui.Input(value, "记录标题");
+        title.Name = "RecordTitle";
+        title.FontSize = 26;
+        title.FontWeight = FontWeights.SemiBold;
+        title.Background = Brushes.Transparent;
+        title.BorderThickness = new Thickness(0);
+        title.Padding = new Thickness(0, 4, 0, 4);
+        return title;
+    }
+
     private void EnsureRecordSurface()
     {
         if(recordSurface!=null)return;
-        recordSurface=new DockPanel{Background=Ui.Resource("Panel"),Name="RecordSurface"};recordSurface.SetResourceReference(Panel.BackgroundProperty,"Panel");var top=new DockPanel{Margin=new Thickness(28,15,22,15),Height=44};
-        recordFavorite=Ui.Icon("Star",()=>{if(CurrentNote() is {} n){VM.EditNote(n.Id,v=>v with{Favorite=!v.Favorite});recordFavorite!.Background=CurrentNote()!.Favorite?Ui.Resource("AccentLight"):Brushes.Transparent;}},"收藏");
+        recordSurface=new DockPanel{Background=Ui.Resource("Panel"),Name="RecordSurface"};recordSurface.SetResourceReference(Panel.BackgroundProperty,"Panel");
+        recordFavorite=Ui.Icon("Star",ToggleCurrentFavorite,"收藏");
         var more=Ui.Icon("More",()=>{},"更多操作");more.Click+=(_,_)=>{if(CurrentNote() is {} n){more.ContextMenu=NoteMenu(n.Id);more.ContextMenu.PlacementTarget=more;more.ContextMenu.IsOpen=true;}};
-        var actions=Ui.Row(recordFavorite,Ui.Icon("Restore",()=>{if(CurrentNote() is {} n)HistoryDialog(n.Id);},"版本历史"),Ui.Icon("Focus",ToggleFocus,"专注模式"),more);DockPanel.SetDock(actions,Dock.Right);top.Children.Add(actions);recordBook=Ui.Text("",11);recordBook.TextWrapping=TextWrapping.NoWrap;recordBook.TextTrimming=TextTrimming.CharacterEllipsis;top.Children.Add(OverviewBackButton(recordBook));DockPanel.SetDock(top,Dock.Top);recordSurface.Children.Add(top);
-        recordTitle=Ui.Input("","记录标题");recordTitle.Name="RecordTitle";recordTitle.FontSize=25;recordTitle.FontWeight=FontWeights.SemiBold;recordTitle.Background=Brushes.Transparent;recordTitle.BorderThickness=new Thickness(0);recordTitle.Padding=new Thickness(0,13,0,12);recordTitle.Margin=new Thickness(28,8,28,20);recordTitle.AcceptsReturn=false;recordTitle.AcceptsTab=false;
+        recordActions=Ui.Row(recordFavorite,Ui.Icon("Restore",()=>{if(CurrentNote() is {} n)HistoryDialog(n.Id);},"版本历史"),Ui.Icon("Focus",ToggleFocus,"专注模式"),more);
+        recordTitle = CreateRecordTitle("");
         recordTitle.GotKeyboardFocus+=(_,_)=>cachedEditor?.ClearSelectionAvailability();recordTitle.PreviewKeyDown+=async(_,e)=>{if(e.Key is Key.Enter or Key.Tab&&Keyboard.Modifiers==ModifierKeys.None){e.Handled=true;if(sharedEditor!=null)await sharedEditor.Command("focus");}};
-        recordTitle.TextChanged+=(_,_)=>{if(!refreshingTitle&&recordEpoch==VM.WorkspaceEpoch&&recordContext==VM.SelectedId&&VM.State?.Notes.Any(n=>n.Id==recordContext&&n.PurgedAt==null)==true)VM.EditNote(recordContext,n=>n with{Title=recordTitle.Text.Replace("\r\n"," ").Replace('\r',' ').Replace('\n',' ')});};DockPanel.SetDock(recordTitle,Dock.Top);recordSurface.Children.Add(recordTitle);
-        convertVariable=Ui.Button("转化为变量",()=>{if(sharedEditor!=null)_ = sharedEditor.Command("convertVariable");});convertVariable.Name="ConvertVariable";convertVariable.Focusable=false;convertVariable.IsEnabled=false;convertVariable.FontSize=12;convertVariable.Padding=new Thickness(12,7,12,7);convertVariable.MinHeight=34;
-        variableActions=Ui.Row(convertVariable);variableActions.Height=42;variableActions.VerticalAlignment=VerticalAlignment.Top;variableActions.Margin=new Thickness(28,0,28,8);DockPanel.SetDock(variableActions,Dock.Top);recordSurface.Children.Add(variableActions);
+        recordTitle.TextChanged+=(_,_)=>{if(!refreshingTitle&&recordEpoch==VM.WorkspaceEpoch&&recordContext==VM.SelectedId&&VM.State?.Notes.Any(n=>n.Id==recordContext&&n.PurgedAt==null)==true)VM.EditNote(recordContext,n=>n with{Title=recordTitle.Text.Replace("\r\n"," ").Replace('\r',' ').Replace('\n',' ')});};
+        convertVariable = Ui.Button("转化为变量", () =>
+        {
+            if (sharedEditor != null) _ = sharedEditor.Command("convertVariable");
+        }, tip: "转化为变量");
+        convertVariable.Name = "ConvertVariable";
+        convertVariable.Focusable = false;
+        convertVariable.IsEnabled = false;
+        convertVariable.FontSize = 12;
+        convertVariable.Padding = new Thickness(9, 5, 9, 5);
+        convertVariable.MinHeight = 32;
+        convertVariable.Margin = new Thickness(4, 0, 6, 0);
+        System.Windows.Automation.AutomationProperties.SetName(convertVariable, "转化为变量");
+        recordActions.Children.Insert(0, convertVariable);
         recordBody=new Grid{Background=Ui.Resource("Panel"),Name="RecordBodyHost"};recordBody.SetResourceReference(Panel.BackgroundProperty,"Panel");recordSurface.Children.Add(recordBody);
     }
     private void UpdateRecordChrome(Note note,Notebook book)
     {
+        SetDocumentHeading(recordTitle, recordActions);
         refreshingTitle=true;try{if(recordTitle!.Text!=note.Title)recordTitle.Text=note.Title;}finally{refreshingTitle=false;}
-        recordBook!.Text=book.Name;recordBook.ToolTip=book.Name;recordBook.Foreground=new SolidColorBrush(NotebookAppearance.Parse(book.Color));recordFavorite!.Background=note.Favorite?Ui.Resource("AccentLight"):Brushes.Transparent;variableActions!.Visibility=book.Mode==NoteMode.Prompt?Visibility.Visible:Visibility.Collapsed;
+        UpdateBookPath(book);
+        UpdateFavoriteButton(note.Favorite);
+        convertVariable!.Visibility = book.Mode == NoteMode.Prompt ? Visibility.Visible : Visibility.Collapsed;
     }
-    private void RenderCredentialRecord(Note note,Notebook book)
+    private void UpdateBookPath(Notebook book)
     {
-        recordContext="";renderedId=note.Id;loadingEditor=true;var container=new DockPanel{Background=Ui.Resource("Panel")};var top=new DockPanel{Margin=new Thickness(28,15,22,15),Height=44};var edit=Ui.Button(editingCredentialId==note.Id?"完成":"编辑密码",()=>{editingCredentialId=editingCredentialId==note.Id?"":note.Id;RenderEditor(CurrentNote()!);_ = VM.SaveAsync();},true);edit.Name="EditCredential";var favorite=Ui.Icon("Star",()=>{VM.EditNote(note.Id,n=>n with{Favorite=!n.Favorite});RenderEditor(CurrentNote()!);},"收藏");favorite.Background=note.Favorite?Ui.Resource("AccentLight"):Brushes.Transparent;var more=Ui.Icon("More",()=>{},"更多操作");more.Click+=(_,_)=>{more.ContextMenu=NoteMenu(note.Id);more.ContextMenu.PlacementTarget=more;more.ContextMenu.IsOpen=true;};var actions=Ui.Row(edit,favorite,Ui.Icon("Restore",()=>HistoryDialog(note.Id),"版本历史"),Ui.Icon("Focus",ToggleFocus,"专注模式"),more);DockPanel.SetDock(actions,Dock.Right);top.Children.Add(actions);top.Children.Add(OverviewBackButton(Ui.Text(book.Name,11)));DockPanel.SetDock(top,Dock.Top);container.Children.Add(top);
-        var title=Ui.Input(note.Title,"记录标题");titleBox=title;var epoch=VM.WorkspaceEpoch;title.Name="RecordTitle";title.FontSize=25;title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(28,8,28,20);title.Padding=new Thickness(0,13,0,12);title.Background=Brushes.Transparent;title.BorderThickness=new Thickness(0);title.IsReadOnly=editingCredentialId!=note.Id;title.TextChanged+=(_,_)=>{if(!loadingEditor&&!title.IsReadOnly&&VM.WorkspaceEpoch==epoch)VM.EditNote(note.Id,n=>n with{Title=title.Text.Replace('\n',' ').Replace('\r',' ')});};title.PreviewKeyDown+=(_,e)=>{if(e.Key is Key.Enter or Key.Tab&&Keyboard.Modifiers==ModifierKeys.None){e.Handled=true;title.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));}};DockPanel.SetDock(title,Dock.Top);container.Children.Add(title);container.Children.Add(editingCredentialId==note.Id?CredentialView(note):CredentialReadView(note));editorHost!.Content=container;loadingEditor=false;
+        recordBook!.Text = VM.View == book.Id ? book.Name : ViewTitle() + "   /   " + book.Name;
+        recordBook.ToolTip = "返回「"+ViewTitle()+"」卡片网格";
+    }
+    private void UpdateFavoriteButton(bool active)
+    {
+        var label = active ? "取消收藏" : "收藏";
+        recordFavorite!.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(recordFavorite,label);
+        recordFavorite.Background = active ? Ui.Resource("AccentLight") : Brushes.Transparent;
+        recordFavorite.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "Sub");
+    }
+    private void RenderCredentialRecord(Note note, Notebook book)
+    {
+        recordContext = "";
+        renderedId = note.Id;
+        loadingEditor = true;
+        var editing = editingCredentialId == note.Id;
+        var edit = Ui.Button(editing ? "完成" : "编辑密码", () =>
+        {
+            editingCredentialId = editing ? "" : note.Id;
+            RenderEditor(CurrentNote()!);
+            _ = VM.SaveAsync();
+        }, true);
+        edit.Name = "EditCredential";
+        edit.Margin = new Thickness(6, 0, 8, 0);
+        var favorite = Ui.Icon("Star", () =>
+        {
+            VM.EditNote(note.Id, n => n with { Favorite = !n.Favorite });
+            RenderEditor(CurrentNote()!);
+        }, note.Favorite ? "取消收藏" : "收藏");
+        favorite.SetResourceReference(Control.BackgroundProperty, note.Favorite ? "AccentLight" : "Clear");
+        var more = Ui.Icon("More", () => { }, "更多操作");
+        more.Click += (_, _) =>
+        {
+            more.ContextMenu = NoteMenu(note.Id);
+            more.ContextMenu.PlacementTarget = more;
+            more.ContextMenu.IsOpen = true;
+        };
+        var actions = Ui.Row(edit, favorite, Ui.Icon("Restore", () => HistoryDialog(note.Id), "版本历史"),
+            Ui.Icon("Focus", ToggleFocus, "专注模式"), more);
+        UpdateBookPath(book);
+        var title = titleBox = CreateRecordTitle(note.Title);
+        var epoch = VM.WorkspaceEpoch;
+        title.IsReadOnly = !editing;
+        title.TextChanged += (_, _) =>
+        {
+            if (!loadingEditor && editing && VM.WorkspaceEpoch == epoch && VM.SelectedId == note.Id)
+                VM.EditNote(note.Id, n => n with { Title = title.Text.Replace('\n', ' ').Replace('\r', ' ') });
+        };
+        title.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                editorHost!.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            }
+        };
+        SetDocumentHeading(title, actions);
+        editorHost!.Content = new Border
+        {
+            Background = Ui.Resource("Panel"),
+            Child = editing ? CredentialView(note) : CredentialReadView(note)
+        };
+        loadingEditor = false;
     }
     private void WarmEditor()
     {
-        if(cachedEditor==null){cachedEditor=new SharedEditorView(VM);cachedEditor.ActionRequested+=action=>{switch(action){case "retry":if(CurrentNote() is {} retry)RenderEditor(retry);break;case "new":AddNote();break;case "cloud":ShowCloudSaves();break;case "search":FocusGlobalSearch();break;case "save":if(CurrentNote() is {} current)VM.Checkpoint(current.Id);_ = VM.SaveAsync();break;case "focus":ToggleFocus();break;case "image-error":Toast("图片无法插入，请换一张图片重试");break;}};recordBody?.Children.Clear();}
+        if(cachedEditor==null){cachedEditor=new SharedEditorView(VM);cachedEditor.ActionRequested+=EditorAction;cachedEditor.Unavailable+=ExitFocus;recordBody?.Children.Clear();}
         ParkEditor();_ = cachedEditor.Preload();
     }
     private void ParkEditor(){if(cachedEditor==null||cachedEditor.Parent==EditorWarmHost)return;if(cachedEditor.Parent is Panel parent)parent.Children.Remove(cachedEditor);EditorWarmHost.Children.Add(cachedEditor);}
@@ -190,14 +424,16 @@ public partial class MainWindow
     {
         if(VM.State?.LiveNotes.FirstOrDefault(n=>n.Id==id) is not {} note)return;
         VM.Change(w=>w with{Notes=w.Notes.Select(n=>n.Id==id?n with{Pinned=!note.Pinned,Revision=Clock.Id}:n).ToList()},"edit");
-        if(noteList==null||VM.View=="home"||VM.View=="trash")return;var selected=noteList.SelectedItems.Cast<NoteRow>().Select(r=>r.Note.Id).ToHashSet();refreshingNotes=true;
+        if(inOverview){RefreshOverview();return;}
+        if(VM.View=="home"){RenderDashboard();return;}
+        if(noteList==null||VM.View=="trash")return;var selected=noteList.SelectedItems.Cast<NoteRow>().Select(r=>r.Note.Id).ToHashSet();refreshingNotes=true;
         try{var order=VM.Filtered().Select(n=>n.Id).ToList();for(var i=0;i<order.Count;i++){var at=noteRows.ToList().FindIndex(r=>r.Note.Id==order[i]);if(at>=0&&at!=i)noteRows.Move(at,i);}foreach(var row in noteRows)if(selected.Contains(row.Note.Id)&&!noteList.SelectedItems.Contains(row))noteList.SelectedItems.Add(row);}finally{refreshingNotes=false;}
     }
     private ContextMenu NoteMenu(string id)
     {
         var note=VM.State!.Notes.First(n=>n.Id==id);var menu=new ContextMenu();AddRecordClipboardActions(menu,[id]);menu.Items.Add(MenuItem(note.Pinned?"取消置顶":"置顶记录",()=>ToggleRecordPin(id)));menu.Items.Add(MenuItem("创建副本",()=>DuplicateRecord(id)));menu.Items.Add(MenuItem(note.Archived?"取消归档":"归档记录",()=>{VM.EditNote(id,n=>n with{Archived=!n.Archived});RefreshNoteList();}));
         var move=new MenuItem{Header="移动到记事本"};var mode=VM.State.Notebooks.First(b=>b.Id==note.NotebookId).Mode;foreach(var book in VM.State.LiveBooks.Where(b=>b.Mode==mode&&b.Id!=note.NotebookId))move.Items.Add(MenuItem(book.Name,()=>_ = MoveRecords([id],book.Id)));move.IsEnabled=move.Items.Count>0;move.Icon=new NativeIcon{Kind="Book",Width=18,Height=18};menu.Items.Add(move);
-        if(mode!=NoteMode.Password){menu.Items.Add(MenuItem("导出",()=>ExportNote(note)));menu.Items.Add(MenuItem("打印 / 保存 PDF",()=>PrintNote(note)));menu.Items.Add(MenuItem("复制全文",()=>Copy(RichDocument.PlainText(note))));}menu.Items.Add(MenuItem("保存当前版本",()=>{VM.Checkpoint(id);Toast("版本已保存");}));menu.Items.Add(new Separator());menu.Items.Add(MenuItem("移到回收站",()=>TrashNotes([id])));return menu;
+        if(mode!=NoteMode.Password){menu.Items.Add(MenuItem("导出",()=>ExportNote(note)));menu.Items.Add(MenuItem("打印 / 保存 PDF",()=>PrintNote(note)));menu.Items.Add(MenuItem("复制全文",()=>Copy(RichDocument.PlainText(note))));}menu.Items.Add(MenuItem("保存当前版本",()=>_ = SaveWithFeedback(id)));menu.Items.Add(new Separator());menu.Items.Add(MenuItem("移到回收站",()=>TrashNotes([id])));return menu;
     }
     internal ContextMenu BuildListMenu()
     {

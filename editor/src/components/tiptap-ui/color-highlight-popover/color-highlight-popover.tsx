@@ -2,8 +2,7 @@ import * as React from "react"
 import { type Editor } from "@tiptap/react"
 
 // --- Hooks ---
-import { useMenuNavigation } from "@/hooks/use-menu-navigation"
-import { useIsMobile } from "@/hooks/use-mobile"
+import { Toolbar } from "@/components/tiptap-ui-primitive/toolbar"
 import { useTiptapEditor } from "@/hooks/use-tiptap-editor"
 
 // --- Icons ---
@@ -22,7 +21,6 @@ import { Separator } from "@/components/tiptap-ui-primitive/separator"
 import {
   Card,
   CardBody,
-  CardItemGroup,
 } from "@/components/tiptap-ui-primitive/card"
 
 // --- Tiptap UI ---
@@ -73,7 +71,7 @@ export const ColorHighlightPopoverButton = React.forwardRef<
     role="button"
     tabIndex={-1}
     aria-label="高亮"
-    tooltip="Highlight"
+    tooltip="高亮"
     ref={ref}
     {...props}
   >
@@ -94,48 +92,18 @@ export function ColorHighlightPopoverContent({
   ]),
 }: ColorHighlightPopoverContentProps) {
   const { handleRemoveHighlight } = useColorHighlight({ editor })
-  const isMobile = useIsMobile()
-  const containerRef = React.useRef<HTMLDivElement>(null)
-
-  const menuItems = React.useMemo(
-    () => [...colors, { label: "清除高亮", value: "none" }],
-    [colors]
-  )
-
-  const { selectedIndex } = useMenuNavigation({
-    containerRef,
-    items: menuItems,
-    orientation: "both",
-    onSelect: (item) => {
-      if (!containerRef.current) return false
-      const highlightedElement = containerRef.current.querySelector(
-        '[data-highlighted="true"]'
-      ) as HTMLElement
-      if (highlightedElement) highlightedElement.click()
-      if (item.value === "none") handleRemoveHighlight()
-      return true
-    },
-    autoSelectFirstItem: false,
-  })
-
   return (
-    <Card
-      ref={containerRef}
-      tabIndex={0}
-      style={isMobile ? { boxShadow: "none", border: 0 } : {}}
-    >
-      <CardBody style={isMobile ? { padding: 0 } : {}}>
-        <CardItemGroup orientation="horizontal">
+    <Card>
+      <CardBody>
+        <Toolbar variant="floating" data-plain="true" aria-label="高亮颜色">
           <ButtonGroup orientation="horizontal">
-            {colors.map((color, index) => (
+            {colors.map((color) => (
               <ColorHighlightButton
                 key={color.value}
                 editor={editor}
                 highlightColor={color.value}
                 tooltip={color.label}
-                aria-label={`${color.label} highlight color`}
-                tabIndex={index === selectedIndex ? 0 : -1}
-                data-highlighted={selectedIndex === index}
+                aria-label={`${color.label}高亮`}
               />
             ))}
           </ButtonGroup>
@@ -145,16 +113,14 @@ export function ColorHighlightPopoverContent({
               onClick={handleRemoveHighlight}
               aria-label="清除高亮"
               tooltip="清除高亮"
-              tabIndex={selectedIndex === colors.length ? 0 : -1}
+              tabIndex={-1}
               type="button"
-              role="menuitem"
               data-style="ghost"
-              data-highlighted={selectedIndex === colors.length}
             >
               <BanIcon className="tiptap-button-icon" />
             </Button>
           </ButtonGroup>
-        </CardItemGroup>
+        </Toolbar>
       </CardBody>
     </Card>
   )
@@ -171,6 +137,7 @@ export function ColorHighlightPopover({
   ]),
   hideWhenUnavailable = false,
   onApplied,
+  children,
   ...props
 }: ColorHighlightPopoverProps) {
   const { editor } = useTiptapEditor(providedEditor)
@@ -196,10 +163,13 @@ export function ColorHighlightPopover({
           tooltip={label}
           {...props}
         >
-          <Icon className="tiptap-button-icon" />
+          {children ?? <Icon className="tiptap-button-icon" />}
         </ColorHighlightPopoverButton>
       </PopoverTrigger>
-      <PopoverContent aria-label="高亮颜色">
+      <PopoverContent aria-label="高亮颜色" collisionPadding={8}
+        onClick={event => {
+          if ((event.target as HTMLElement).closest("button")) setIsOpen(false)
+        }}>
         <ColorHighlightPopoverContent editor={editor} colors={colors} />
       </PopoverContent>
     </Popover>

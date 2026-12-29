@@ -29,37 +29,36 @@ public sealed class NotebookCover : FrameworkElement
     public NoteMode Mode { get; set; }
     public string CoverColor { get; set; } = "#75876D";
     public string CoverColorEnd { get; set; } = "";
-    private static Color C(string value) => (Color)ColorConverter.ConvertFromString(value);
-    private static Brush Gradient(params string[] colors)
-    { var brush = new LinearGradientBrush { StartPoint = new Point(0, .1), EndPoint = new Point(1, .9) }; for (var i = 0; i < colors.Length; i++) brush.GradientStops.Add(new(C(colors[i]), i / (double)(colors.Length - 1))); return brush; }
     protected override void OnRender(DrawingContext dc)
     {
-        var w = ActualWidth; var h = ActualHeight; if (w < 20 || h < 20) return;
-        var chosen=NotebookAppearance.Parse(CoverColor);var top=NotebookAppearance.Mix(chosen,Colors.White,.78).ToString();var bottom=NotebookAppearance.Mix(chosen,Colors.White,.58).ToString();var edge=NotebookAppearance.Mix(chosen,Colors.Black,.15).ToString();var band=chosen.ToString();
-        if(!string.IsNullOrEmpty(CoverColorEnd)){var last=NotebookAppearance.Parse(CoverColorEnd);top=NotebookAppearance.Paper(chosen).ToString();bottom=NotebookAppearance.Paper(last).ToString();band=NotebookAppearance.Mix(NotebookAppearance.Mix(chosen,last,.5),Colors.Black,.18).ToString();edge=NotebookAppearance.Mix(NotebookAppearance.Parse(band),Colors.Black,.15).ToString();}
-        var pageTop = h - 31;
-        dc.DrawRoundedRectangle(Ui.Brush(edge), null, new Rect(4, pageTop - 8, w - 9, 23), 13, 13);
-        dc.DrawRoundedRectangle(Gradient("#F4F1E6", "#DDDACA"), new Pen(Ui.Brush(edge), .65), new Rect(8, pageTop - 6, w - 18, 17), 9, 9);
-        for (var i = 0; i < 5; i++) dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(28, 80, 80, 58)), .55), new Point(17, pageTop + i * 2), new Point(w - 13, pageTop + i * 2));
-        dc.DrawRoundedRectangle(Gradient(top, bottom), new Pen(Ui.Brush(edge), .65), new Rect(3, 1, w - 8, h - 25), 17, 17);
-        dc.PushClip(new RectangleGeometry(new Rect(3, 1, w - 8, h - 25), 17, 17));
-        var fabric = new DrawingGroup();
-        using (var tile = fabric.Open())
-        {
-            tile.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(27, 255, 255, 245)), .65), new Point(0, 7), new Point(7, 0));
-            tile.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(11, 44, 59, 34)), .5), new Point(0, 3), new Point(7, 10));
-            tile.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(17, 255, 255, 255)), .5), new Point(3, 0), new Point(10, 7));
-        }
-        var weave = new DrawingBrush(fabric) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 7, 7), Stretch = Stretch.None };
-        dc.DrawRectangle(weave, null, new Rect(3, 1, w - 8, h - 25));
-        dc.DrawRectangle(new LinearGradientBrush(Color.FromArgb(55, 79, 91, 63), Colors.Transparent, new Point(0, 0), new Point(1, 0)), null, new Rect(5, 1, 16, h - 25));
-        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)), 1.7), new Point(15, 6), new Point(15, pageTop - 8));
+        if (ActualWidth < 44 || ActualHeight < 44) return;
+        var first = NotebookAppearance.Parse(CoverColor);
+        var last = string.IsNullOrWhiteSpace(CoverColorEnd) ? first : NotebookAppearance.Parse(CoverColorEnd);
+        var ink = NotebookAppearance.Mix(NotebookAppearance.Mix(first, last, .5), Colors.Black, .16);
+        var face = new Rect(1, 1, ActualWidth - 2, ActualHeight - 9);
+        var radius = Math.Min(16, face.Width * .098);
+        var edge = new SolidColorBrush(ink);
+
+        // The paper edge, binding and bookmark scale independently from the cover title.
+        dc.DrawRoundedRectangle(edge, null, new Rect(1, 8, face.Width, face.Height), radius, radius);
+        dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(219, 222, 232), Colors.White, 90),
+            null, new Rect(3, 6, face.Width - 4, face.Height), radius, radius);
+        var color = new LinearGradientBrush(
+            NotebookAppearance.Mix(first, Colors.White, .78),
+            NotebookAppearance.Mix(last, Colors.White, .40), new Point(.18, 0), new Point(.8, 1));
+        dc.DrawRoundedRectangle(color, new Pen(new SolidColorBrush(Color.FromArgb(105, ink.R, ink.G, ink.B)), 1), face, radius, radius);
+        dc.PushClip(new RectangleGeometry(face, radius, radius));
+        var spine = new LinearGradientBrush(Color.FromArgb(64, ink.R, ink.G, ink.B), Color.FromArgb(22, 255, 255, 255), 0);
+        dc.DrawRectangle(spine, null, new Rect(1, 0, 12, face.Height + 1));
+        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(105, ink.R, ink.G, ink.B)), 1),
+            new Point(12, 0), new Point(12, ActualHeight));
+        dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(185, 255, 255, 255)), 1),
+            new Point(13, 0), new Point(13, ActualHeight));
+        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), 1),
+            new Rect(2, 2, face.Width - 2, face.Height - 2), radius - 1, radius - 1);
+        var x = face.Right - 31;
+        var tab = Geometry.Parse(FormattableString.Invariant($"M{x},0 h13 v29 l-6.5,-5 -6.5,5 Z"));
+        dc.DrawGeometry(edge, null, tab);
         dc.Pop();
-        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)), 1.2), new Rect(5, 3, w - 12, h - 29), 16, 16);
-        var ribbon = Geometry.Parse(FormattableString.Invariant($"M {w*.13} {h-28} L {w*.13+20} {h-28} L {w*.13+20} {h+4} L {w*.13+10} {h-2} L {w*.13} {h+4} Z"));
-        dc.DrawGeometry(Ui.Brush(band), null, ribbon);
-        var bandX = w * .825;
-        dc.DrawRectangle(Gradient(edge, band, band, edge), null, new Rect(bandX, 0, 12, h - 14));
-        for (var i = 1; i < 6; i++) dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(33, 255, 255, 255)), .5), new Point(bandX + i * 1.7, 0), new Point(bandX + i * 1.7, h - 14));
     }
 }

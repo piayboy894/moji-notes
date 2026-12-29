@@ -1,6 +1,6 @@
 "use client"
 
-import * as React from "react"
+import { headingSelection } from "@/editor-headings"
 import type { Editor } from "@tiptap/react"
 
 // --- Hooks ---
@@ -13,9 +13,6 @@ import { HeadingIcon } from "@/components/tiptap-icons/heading-icon"
 import {
   headingIcons,
   type Level,
-  isHeadingActive,
-  canToggle,
-  shouldShowButton,
 } from "@/components/tiptap-ui/heading-button"
 
 /**
@@ -36,17 +33,6 @@ export interface UseHeadingDropdownMenuConfig {
    * @default false
    */
   hideWhenUnavailable?: boolean
-}
-
-/**
- * Gets the currently active heading level from the available levels
- */
-export function getActiveHeadingLevel(
-  editor: Editor | null,
-  levels: Level[] = [1, 2, 3, 4, 5, 6]
-): Level | undefined {
-  if (!editor || !editor.isEditable) return undefined
-  return levels.find((level) => isHeadingActive(editor, level))
 }
 
 /**
@@ -96,37 +82,16 @@ export function useHeadingDropdownMenu(config?: UseHeadingDropdownMenuConfig) {
   } = config || {}
 
   const { editor } = useTiptapEditor(providedEditor)
-  const [isVisible, setIsVisible] = React.useState(true)
-
-  const activeLevel = getActiveHeadingLevel(editor, levels)
-  const isActive = isHeadingActive(editor)
-  const canToggleState = canToggle(editor)
-
-  React.useEffect(() => {
-    if (!editor) return
-
-    const handleSelectionUpdate = () => {
-      setIsVisible(
-        shouldShowButton({ editor, hideWhenUnavailable, level: levels })
-      )
-    }
-
-    handleSelectionUpdate()
-
-    editor.on("selectionUpdate", handleSelectionUpdate)
-
-    return () => {
-      editor.off("selectionUpdate", handleSelectionUpdate)
-    }
-  }, [editor, hideWhenUnavailable, levels])
+  const { blocks, activeLevel } = headingSelection(editor)
+  const canToggle = blocks.length > 0
 
   return {
-    isVisible,
+    isVisible: !hideWhenUnavailable || canToggle,
     activeLevel,
-    isActive,
-    canToggle: canToggleState,
+    isActive: canToggle && blocks.every(block => block.level !== 0),
+    canToggle,
     levels,
     label: "标题",
-    Icon: activeLevel ? headingIcons[activeLevel] : HeadingIcon,
+    Icon: activeLevel && levels.includes(activeLevel) ? headingIcons[activeLevel] : HeadingIcon,
   }
 }

@@ -43,6 +43,20 @@ public class UpdateReliabilityTests
         Assert.Null(await new UpdateService(http).CheckAsync(new(2, 4, 1), "x64"));
     }
 
+    [Fact] public async Task PublishedVersionIsVisibleWithoutOfferingDowngradesOrReinstallingStable()
+    {
+        using var http = Client(_ => Reply(HttpStatusCode.OK, Feed("2.6.5")));
+        var service = new UpdateService(http);
+        var stable = await service.InspectAsync(new(2, 6, 5), "x64", isPreview: false);
+        Assert.Equal(new Version(2, 6, 5), stable.Published!.Version);
+        Assert.Null(stable.Available);
+        var ahead = await service.InspectAsync(new(2, 6, 6), "x64", isPreview: true);
+        Assert.Equal(stable.Published, ahead.Published);
+        Assert.Null(ahead.Available);
+        var preview = await service.InspectAsync(new(2, 6, 5), "x64", isPreview: true);
+        Assert.Equal(stable.Published, preview.Available);
+    }
+
     [Fact] public async Task ApiFallbackRetriesTransientFailureAndSelectsLatestWindowsRelease()
     {
         var attempts = 0;

@@ -33,12 +33,9 @@
   outline: none;
   caret-color: var(--tt-cursor-color);
 
-  // Paragraph spacing
+  // Sibling position affects spacing only. All paragraphs inherit editor typography.
   p:not(:first-child) {
-    font-size: 1rem;
-    line-height: 1.6;
-    font-weight: normal;
-    margin-top: 20px;
+    margin-top: .8em;
   }
 
   // Selection styles

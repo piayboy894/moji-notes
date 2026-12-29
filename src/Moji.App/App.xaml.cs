@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using Moji.Core;
 
@@ -6,6 +7,8 @@ namespace Moji.App;
 public partial class App : Application
 {
     public static Version CurrentVersion { get { var v = typeof(App).Assembly.GetName().Version!; return new(v.Major, v.Minor, v.Build); } }
+    public static bool IsPreview { get; } = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+        .InformationalVersion.Split('+')[0].EndsWith("-preview", StringComparison.Ordinal) == true;
     // Render selection underneath glyphs so an opaque highlight keeps text readable.
     public App()=>AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering",false);
     private Mutex? instance;

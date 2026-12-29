@@ -3,36 +3,43 @@ import { flushSync } from 'react-dom'
 import { EditorContent, type Editor } from '@tiptap/react'
 import {
   FloatingPortal, autoUpdate, flip, offset, safePolygon, shift,
-  useClick, useDismiss, useFloating, useHover, useInteractions,
+  useClick, useDismiss, useFloating, useHover, useInteractions, useListNavigation,
 } from '@floating-ui/react'
 import { Button } from '@/components/tiptap-ui-primitive/button'
 import { TrashIcon } from '@/components/tiptap-icons/trash-icon'
 import { addVersion, deleteVersion, jumpToVersion, renameVersion, versionLabel, type PageState } from './native'
 
-export function VersionNavigation({ state }: { state: PageState }) {
+export function VersionNavigation({ state, compact }: { state: PageState, compact: boolean }) {
   const [open, setOpen] = useState(false)
   const { refs, floatingStyles, context } = useFloating({
     open, onOpenChange: setOpen, placement: 'bottom-end',
     middleware: [offset(4), flip(), shift({ padding: 8 })], whileElementsMounted: autoUpdate,
   })
-  const hover = useHover(context, { mouseOnly: true, handleClose: safePolygon() })
+  const hover = useHover(context, { mouseOnly: true, delay: { open: 160, close: 80 }, handleClose: safePolygon() })
   const click = useClick(context)
   const dismiss = useDismiss(context)
-  const { getReferenceProps, getFloatingProps } = useInteractions([hover, click, dismiss])
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  const [activeIndex, setActiveIndex] = useState<number | null>(null)
+  const navigation = useListNavigation(context, {
+    listRef: buttons, activeIndex, onNavigate: setActiveIndex, loop: true, focusItemOnHover: false,
+  })
+  const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions([hover, click, dismiss, navigation])
   useEffect(() => { if (!state.editable) setOpen(false) }, [state.editable])
   return <>
-    <Button ref={refs.setReference} type="button" data-style="ghost" aria-label="版本导航"
+    <Button ref={refs.setReference} type="button" data-style="ghost" aria-label="版本导航" tabIndex={-1} title="版本导航"
       aria-expanded={open} aria-controls={open ? 'version-navigation' : undefined}
       {...getReferenceProps()}>
       <svg aria-hidden="true" className="tiptap-button-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
         <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M10 4v16m3-11h5m-5 4h5" />
       </svg>
-      导航
+      {!compact && "导航"}
     </Button>
     {open && <FloatingPortal>
       <nav id="version-navigation" aria-label="版本导航" className="moji-version-nav"
         ref={refs.setFloating} style={floatingStyles} {...getFloatingProps()}>
         {state.pages.map((page, index) => <button type="button" key={page.instanceId}
+          ref={button => { buttons.current[index] = button }} {...getItemProps()}
+          tabIndex={activeIndex === index ? 0 : -1}
           aria-current={page === state.active ? 'page' : undefined}
           onClick={() => { setOpen(false); jumpToVersion(page) }}>{versionLabel(page, index)}</button>)}
       </nav>
@@ -63,12 +70,19 @@ function VersionHeading({ page, index, editable }: { page: Editor, index: number
         setDraft(null)
       }
     }} /> : editable ? <button type="button" className="moji-version-name" title="双击修改版本名称"
-      onDoubleClick={start} onClick={event => { if (event.detail === 0) start() }}
+      onDoubleClick={start} onClick={event => {
+        if (event.detail === 0 || (event.target as Element).closest('svg')) start()
+      }}
       onPointerUp={event => {
         if (event.pointerType !== 'touch') return
         if (event.timeStamp - lastTap.current < 350) start()
         lastTap.current = event.timeStamp
-      }}>{label}</button> : label}
+      }}>{label}
+      <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"
+        fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4" />
+      </svg>
+    </button> : label}
   </h2>
 }
 
@@ -102,6 +116,7 @@ export function VersionSheets({ state, primary }: { state: PageState, primary: E
   }
   return <div className={state.prompt ? 'moji-version-stack' : 'moji-plain-body'}>
     {pages.map((page, index) => <section className={state.prompt ? 'moji-version-sheet' : 'moji-plain-body'} key={page.instanceId}
+      data-current={state.prompt && page === state.active ? true : undefined}
       aria-labelledby={state.prompt ? 'version-heading-' + index : undefined}>
       {state.prompt && <header key={state.session} className="moji-sheet-header">
         <VersionHeading page={page} index={index} editable={state.editable} />

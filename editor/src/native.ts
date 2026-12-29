@@ -7,7 +7,7 @@ export {MojiVariable} from './prompt-field'
 import {EditorState} from '@tiptap/pm/state'
 export const PREFIX='<!--moji:tiptap:2-->'
 type Variable={id:string,name:string}
-type Payload={id:string,session?:string,content:string,prompt?:boolean,variables:Variable[],theme:string,fontSize:number,fontFamily?:string,fontUrl?:string,contentInset?:number,shortcuts:Record<string,string>,defaults:Record<string,string>,readOnly?:boolean,palette?:string}
+type Payload={id:string,session?:string,content:string,prompt?:boolean,variables:Variable[],theme:string,fontSize:number,fontFamily?:string,fontUrl?:string,contentInset?:number,shortcuts:Record<string,string>,defaults:Record<string,string>,readOnly?:boolean,palette?:string,focusMode?:boolean}
 let primary: Editor | null = null
 let editor: Editor | null = null
 let pages: Editor[] = []
@@ -24,8 +24,8 @@ export function renameVersion(page: Editor, name: string) {
   emit()
   publishPages()
 }
-export type PageState = { pages: Editor[], active: Editor | null, prompt: boolean, editable: boolean, session?: string }
-let pageState: PageState = { pages, active: null, prompt: false, editable: false }
+export type PageState = { pages: Editor[], active: Editor | null, prompt: boolean, editable: boolean, focusMode: boolean, session?: string }
+let pageState: PageState = { pages, active: null, prompt: false, editable: false, focusMode: false }
 const listeners = new Set<() => void>()
 export const getPageState = () => pageState
 export function subscribePages(listener: () => void) {
@@ -33,7 +33,7 @@ export function subscribePages(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 function publishPages() {
-  pageState = { pages, active: editor, prompt: !!current?.prompt, editable: !!editor?.isEditable, session: currentDocument() }
+  pageState = { pages, active: editor, prompt: !!current?.prompt, editable: !!editor?.isEditable, focusMode: !!current?.focusMode, session: currentDocument() }
   listeners.forEach(listener => listener())
 }
 
@@ -41,6 +41,7 @@ let current:Payload|null=null
 let dirty=false
 const native=(message:object)=>{message={id:current?.id,session:current?.session,...message};const text=JSON.stringify(message);const w=window as any;if(w.chrome?.webview)w.chrome.webview.postMessage(message);else w.MojiNative?.postMessage(text)}
 export const currentDocument=()=>current?.session||current?.id
+export const requestWindowAction = (action: 'toggleFocus' | 'exitFocus' | 'recordMenu') => native({ type: 'action', action })
 export const reportImageError=()=>native({type:'action',id:current?.id,action:'image-error'})
 export const openExternal=(url:string)=>{if(/^https?:\/\//i.test(url))native({type:'openLink',id:current?.id,url})}
 const pageCache = new WeakMap<Editor, { doc: DocumentNode, html: string, variables: Variable[], text: string }>()
@@ -201,7 +202,16 @@ function deactivate() {
   editor?.commands.blur()
   setEditable(false)
 }
-function configure(payload:Partial<Payload>){if(current){for(const key of ['theme','palette','fontSize','fontFamily','fontUrl','contentInset','shortcuts','defaults'] as const)if(payload[key]!==undefined)(current as any)[key]=payload[key]}theme(current||payload);selection()}
+function configure(payload: Partial<Payload>) {
+  if (current) {
+    for (const key of ['theme','palette','fontSize','fontFamily','fontUrl','contentInset','shortcuts','defaults','focusMode'] as const) {
+      if (payload[key] !== undefined) Object.assign(current, { [key]: payload[key] })
+    }
+  }
+  theme(current || payload)
+  if (pageState.focusMode !== !!current?.focusMode) publishPages()
+  selection()
+}
 function action(name:string,value?:any){
  if(!editor||editor.isDestroyed)return false
  const field=!!document.activeElement?.closest('.moji-variable-content')
@@ -229,7 +239,14 @@ export function bindEditor(instance: Editor) {
 export function editorMounted(instance:Editor){bindEditor(instance);if(mounted.has(instance))return;mounted.add(instance);queueMicrotask(()=>{if(primary===instance&&!instance.isDestroyed)native({type:'ready'})})}
 ;(window as any).MojiEditor={load,theme,configure,activate,deactivate,action,flush:(token?:string)=>{emit();native({type:'flushed',id:current?.id,session:current?.session,token})},snapshot,get recordId(){return current?.id},get editor(){return editor}}
 document.addEventListener('keydown',event=>{if(!current||event.isComposing)return;const chord=(event.ctrlKey?'Ctrl+':'')+(event.altKey?'Alt+':'')+(event.shiftKey?'Shift+':'')+event.key.toUpperCase();const item=Object.entries(current.shortcuts||{}).find(([,binding])=>binding&&binding===chord)
- if(item){event.preventDefault();event.stopImmediatePropagation();if(!action(item[0]))native({type:'action',id:current.id,action:item[0]})}
+ if(item){
+   event.preventDefault()
+   event.stopImmediatePropagation()
+   // The host's focus shortcut toggles the window. The editor's focus action
+   // moves the caret into the body when leaving the native title input.
+   if(item[0]==='focus'){if(!event.repeat)requestWindowAction('toggleFocus')}
+   else if(!action(item[0]))native({type:'action',id:current.id,action:item[0]})
+ }
  else if(Object.entries(current.defaults||{}).some(([id,binding])=>binding===chord&&current!.shortcuts[id]!==binding)){event.preventDefault();event.stopImmediatePropagation()}
 },true)
 

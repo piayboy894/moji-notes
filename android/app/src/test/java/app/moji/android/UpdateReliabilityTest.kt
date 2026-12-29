@@ -22,17 +22,22 @@ class UpdateReliabilityTest {
 
     @Test fun smallFeedsSelectNewestWithoutUsingApi() = runBlocking {
         server { r -> assertNotEquals("/api", r.path); MockResponse().setBody(feed(if (r.path == "/first") "2.4.0" else "2.4.1")) }.use { s ->
-            val update = catalog(s).check(20300)!!; assertEquals(20401, update.versionCode); assertEquals("a".repeat(64), update.sha256)
+            val update = catalog(s).check(20300).available!!; assertEquals(20401, update.versionCode); assertEquals("a".repeat(64), update.sha256)
         }
     }
     @Test fun failedPrimaryRetriesAndOtherFeedStillWorks() = runBlocking {
         val count = AtomicInteger()
         server { r -> assertNotEquals("/api", r.path); if (r.path == "/first") MockResponse().setResponseCode(404) else if (count.incrementAndGet() == 1) MockResponse().setResponseCode(503) else MockResponse().setBody(feed()) }.use { s ->
-            assertEquals(20401, catalog(s).check(20300)!!.versionCode); assertEquals(2, count.get())
+            assertEquals(20401, catalog(s).check(20300).available!!.versionCode); assertEquals(2, count.get())
         }
     }
     @Test fun validCurrentFeedDoesNotUseApi() = runBlocking {
-        server { r -> assertNotEquals("/api", r.path); MockResponse().setBody(feed()) }.use { s -> assertNull(catalog(s).check(20401)) }
+        server { r -> assertNotEquals("/api", r.path); MockResponse().setBody(feed()) }.use { s ->
+            val current = catalog(s).check(20401)
+            assertEquals("2.4.1", current.published?.version)
+            assertNull(current.available)
+            assertNull(catalog(s).check(20300, debug = true).available)
+         }
     }
     @Test fun rateLimitHasSpecificMessageAndDoesNotMeanLatest() = runBlocking {
         server { r -> if (r.path == "/api") MockResponse().setResponseCode(403).setHeader("X-RateLimit-Remaining", "0") else MockResponse().setResponseCode(404) }.use { s ->
@@ -46,7 +51,7 @@ class UpdateReliabilityTest {
     }
     @Test fun legacyApiFallbackUsesHighestStableAndroidVersion() = runBlocking {
         fun release(version: String, prefix: String = "android-v", prerelease: Boolean = false) = """{"tag_name":"$prefix$version","draft":false,"prerelease":$prerelease,"assets":[{"name":"Moji-Notes-Android-$version.apk","browser_download_url":"https://github.com/piayboy894/moji-notes/releases/download/$prefix$version/Moji-Notes-Android-$version.apk","size":4,"digest":"sha256:${"b".repeat(64)}"}]}"""
-        server { r -> if (r.path != "/api") MockResponse().setResponseCode(404) else MockResponse().setBody("[${release("2.0.0")},${release("2.4.1")},${release("9.0.0", "v")},${release("9.0.0", prerelease = true)}]") }.use { s -> assertEquals(20401, catalog(s).check(20300)!!.versionCode) }
+        server { r -> if (r.path != "/api") MockResponse().setResponseCode(404) else MockResponse().setBody("[${release("2.0.0")},${release("2.4.1")},${release("9.0.0", "v")},${release("9.0.0", prerelease = true)}]") }.use { s -> assertEquals(20401, catalog(s).check(20300).available!!.versionCode) }
     }
     @Test fun cancellingCheckDoesNotLaunchApiFallback() = runBlocking {
         server { r -> assertNotEquals("/api", r.path); MockResponse().setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS).setBody(feed()) }.use { s ->

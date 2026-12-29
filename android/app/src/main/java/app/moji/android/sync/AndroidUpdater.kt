@@ -18,7 +18,7 @@ data class AndroidUpdate(val version: String, val versionCode: Int, val url: Str
 class AndroidUpdater(private val context: Context) {
     private val http = OkHttpClient.Builder().callTimeout(15, TimeUnit.MINUTES).build()
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", "Moji-Android/${BuildConfig.VERSION_NAME}").build()
-    suspend fun check(): AndroidUpdate? = UpdateCatalog(http).check(BuildConfig.VERSION_CODE)
+    suspend fun check() = UpdateCatalog(http).check(BuildConfig.VERSION_CODE, BuildConfig.DEBUG)
     suspend fun download(update: AndroidUpdate, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val uri = android.net.Uri.parse(update.url)
         require(uri.scheme == "https" && uri.host == "github.com" && uri.path?.startsWith("/piayboy894/moji-notes/releases/download/android-v") == true) { "更新来源不受信任" }

@@ -2,8 +2,6 @@ import * as React from "react"
 import { Separator } from "@/components/tiptap-ui-primitive/separator"
 import "@/components/tiptap-ui-primitive/toolbar/toolbar.scss"
 import { cn } from "@/lib/tiptap-utils"
-import { useMenuNavigation } from "@/hooks/use-menu-navigation"
-import { useComposedRef } from "@/hooks/use-composed-ref"
 
 type BaseProps = React.HTMLAttributes<HTMLDivElement>
 
@@ -11,91 +9,49 @@ interface ToolbarProps extends BaseProps {
   variant?: "floating" | "fixed"
 }
 
-const useToolbarNavigation = (
-  toolbarRef: React.RefObject<HTMLDivElement | null>
-) => {
-  const [items, setItems] = React.useState<HTMLElement[]>([])
-
-  const collectItems = React.useCallback(() => {
-    if (!toolbarRef.current) return []
-    return Array.from(
-      toolbarRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [role="button"]:not([disabled]), [tabindex="0"]:not([disabled])'
-      )
-    )
-  }, [toolbarRef])
-
-  React.useEffect(() => {
-    const toolbar = toolbarRef.current
-    if (!toolbar) return
-
-    const updateItems = () => setItems(collectItems())
-
-    updateItems()
-    const observer = new MutationObserver(updateItems)
-    observer.observe(toolbar, { childList: true, subtree: true })
-
-    return () => observer.disconnect()
-  }, [collectItems, toolbarRef])
-
-  const { selectedIndex } = useMenuNavigation<HTMLElement>({
-    containerRef: toolbarRef,
-    items,
-    orientation: "horizontal",
-    onSelect: (el) => el.click(),
-    autoSelectFirstItem: false,
-  })
-
-  React.useEffect(() => {
-    const toolbar = toolbarRef.current
-    if (!toolbar) return
-
-    const handleFocus = (e: FocusEvent) => {
-      const target = e.target as HTMLElement
-      if (toolbar.contains(target))
-        target.setAttribute("data-focus-visible", "true")
-    }
-
-    const handleBlur = (e: FocusEvent) => {
-      const target = e.target as HTMLElement
-      if (toolbar.contains(target)) target.removeAttribute("data-focus-visible")
-    }
-
-    toolbar.addEventListener("focus", handleFocus, true)
-    toolbar.addEventListener("blur", handleBlur, true)
-
-    return () => {
-      toolbar.removeEventListener("focus", handleFocus, true)
-      toolbar.removeEventListener("blur", handleBlur, true)
-    }
-  }, [toolbarRef])
-
-  React.useEffect(() => {
-    if (selectedIndex !== undefined && items[selectedIndex]) {
-      items[selectedIndex].focus()
-    }
-  }, [selectedIndex, items])
+// A single Tab stop, with native button activation. Resolve enabled items on
+// demand so disabled history actions and a resized toolbar never steal focus.
+function enabledButtons(toolbar: HTMLDivElement) {
+  return Array.from(toolbar.querySelectorAll<HTMLButtonElement>("button:enabled"))
 }
 
 export const Toolbar = React.forwardRef<HTMLDivElement, ToolbarProps>(
-  ({ children, className, variant = "fixed", ...props }, ref) => {
-    const toolbarRef = React.useRef<HTMLDivElement>(null)
-    const composedRef = useComposedRef(toolbarRef, ref)
-    useToolbarNavigation(toolbarRef)
-
-    return (
-      <div
-        ref={composedRef}
-        role="toolbar"
-        aria-label="toolbar"
-        data-variant={variant}
-        className={cn("tiptap-toolbar", className)}
-        {...props}
-      >
-        {children}
-      </div>
-    )
-  }
+  ({ children, className, variant = "fixed", onKeyDown, ...props }, ref) => (
+    <div
+      ref={ref}
+      role="toolbar"
+      tabIndex={0}
+      data-variant={variant}
+      className={cn("tiptap-toolbar", className)}
+      onFocus={event => {
+        const bar = event.currentTarget
+        if (!bar.contains(event.target as Node)) return
+        if (event.currentTarget === event.target) enabledButtons(bar)[0]?.focus()
+        else bar.tabIndex = -1
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.tabIndex = 0
+      }}
+      onKeyDown={event => {
+        const bar = event.currentTarget
+        // Popovers use a portal and own their keyboard interaction.
+        if (event.defaultPrevented || !bar.contains(event.target as Node)) return
+        onKeyDown?.(event)
+        if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return
+        const buttons = enabledButtons(bar)
+        if (!buttons.length) return
+        event.preventDefault()
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        const step = event.key === "ArrowRight" ? 1 : -1
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+          : (index + step + buttons.length) % buttons.length
+        buttons[next].focus()
+      }}
+      {...props}
+    >
+      {children}
+    </div>
+  )
 )
 Toolbar.displayName = "Toolbar"
 
